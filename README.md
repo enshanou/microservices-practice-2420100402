@@ -1,5 +1,13 @@
 # 课览 CourseLens
 
+## Week 10 Nacos Config
+
+用户、课程和任务服务从 Nacos 读取各环境的日志级别。Data ID 和 Group 见 [配置说明](docs/configuration.md)，验收命令、截图和填报文字见 [Week 10 作业记录](docs/homework/week-10/index.md)。
+
+首次运行在仓库根目录执行 `Copy-Item .env.example .env`（已有 `.env` 时保留原文件）。在本地为 `MYSQL_PASSWORD` 和 `MYSQL_ROOT_PASSWORD` 填入不同的密码。然后运行下方 Week 07 的 Nacos 初始化流程。启动根 Compose 的 JWT 网关前，用 Week 09 的初始化脚本设置本机签名密钥和账号哈希。`.env` 已由 Git 忽略。
+
+在 Git Bash 运行 `bash scripts/config-test.sh --seed` 初始化 Nacos 的 dev/test 样例。默认读取 dev 分组，本机可在 `.env` 设置 `WEEK10_CONFIG_ENV=test`。验收期间用 `WEEK10_ACTUATOR_ENDPOINTS=health,loggers` 临时启用只读日志接口，常规启动保持 `health`。
+
 ## Week 09 API Gateway 与 JWT
 
 根目录的 `compose.yaml` 通过 `http://127.0.0.1:8080` 提供业务 API。沿用已配置的 MySQL 和 Nacos，启动 Docker Desktop 后在仓库根目录的 PowerShell 执行：
@@ -66,7 +74,7 @@ Git Bash/Linux 可在各服务目录运行 `bash mvnw clean test`。无本机 JD
 
 烟测验证控制台与应用健康。业务成功、服务下线后的 503 和数据一致性、服务恢复后的新任务 201，详见 [Week 07 记录](docs/homework/week-07/index.md)。`scripts/smoke-test.py` 保留第六周历史用途。
 
-依赖版本采用 [Spring Cloud Alibaba 官方版本表](https://sca.aliyun.com/en/docs/2025.x/overview/version-explain/) 中对应 Boot 4.0.x 的 Cloud 2025.1.x / Alibaba 2025.1.x。未引入 Config Starter，也未单独覆盖 nacos-client 版本。
+依赖版本采用 [Spring Cloud Alibaba 官方版本表](https://sca.aliyun.com/en/docs/2025.x/overview/version-explain/) 中对应 Boot 4.0.x 的 Cloud 2025.1.x / Alibaba 2025.1.x。Config Starter 从第 10 周开始使用，沿用同一 Alibaba BOM 管理的 nacos-client 版本。
 
 ---
 
@@ -86,7 +94,7 @@ Git Bash/Linux 可在各服务目录运行 `bash mvnw clean test`。无本机 JD
 
 **作业记录：**[Week 06：微服务拆分与本地编排](docs/homework/week-06/index.md) · [Week 02：项目选题与功能规划](docs/homework/week-02/index.md) · [Week 03：Spring Boot 工程与运行验证](docs/homework/week-03/index.md) · [Week 04：业务建模、API、数据库与测试](docs/homework/week-04/index.md) · [Week 05：Docker 与 Compose 容器化](docs/homework/week-05/index.md) · [项目选题简案](docs/project-proposal.md)
 
-> 当前运行入口见上方 Week 09。复现下文 Week 05 单体时，使用 `docker compose --project-directory . -f deploy/compose.week05.yaml`，详见 [Week 06 记录](docs/homework/week-06/index.md)。
+> 当前运行和配置入口见上方 Week 10，网关认证见 Week 09。复现下文 Week 05 单体时，使用 `docker compose --project-directory . -f deploy/compose.week05.yaml`，详见 [Week 06 记录](docs/homework/week-06/index.md)。
 
 ---
 

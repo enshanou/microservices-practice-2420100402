@@ -1,0 +1,20 @@
+spring:
+  cloud:
+    nacos:
+      config:
+        enabled: true
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:}
+        namespace: ${NACOS_CONFIG_NAMESPACE:public}
+  config:
+    import: "optional:nacos:${spring.application.name}.properties?group=COURSELENS_CONFIG_${WEEK10_CONFIG_ENV:dev}&refreshEnabled=true"
+
+management:
+  endpoint:
+    loggers:
+      access: read-only
+  endpoints:
+    web:
+      exposure:
+        include: ${WEEK10_ACTUATOR_ENDPOINTS:health}

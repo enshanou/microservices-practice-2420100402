@@ -1,0 +1,32 @@
+Week 10 Nacos Config | 2026-11-29
+
+WEEK10_CONFIG_ENV=test bash scripts/config-test.sh --check
+
+[Configuration read] namespace=public group=COURSELENS_CONFIG_test
+PASS user-service configuredLevel=WARN effectiveLevel=WARN
+PASS course-service configuredLevel=WARN effectiveLevel=WARN
+PASS task-service configuredLevel=WARN effectiveLevel=WARN
+PASS course-service-replica configuredLevel=WARN effectiveLevel=WARN
+
+PASS Week 10 Nacos Config tests
+exit=0
+
+WEEK10_CONFIG_ENV=dev bash scripts/config-test.sh
+
+[Configuration read] namespace=public group=COURSELENS_CONFIG_dev
+PASS user-service configuredLevel=DEBUG effectiveLevel=DEBUG
+PASS course-service configuredLevel=INFO effectiveLevel=INFO
+PASS task-service configuredLevel=DEBUG effectiveLevel=DEBUG
+PASS course-service-replica configuredLevel=INFO effectiveLevel=INFO
+
+[Dynamic refresh] COURSELENS_CONFIG_dev / task-service.properties
+Before (container image started-at restarts) 7fd05f774e90 a505808054d0 2026-11-29T09:01:30.914307665Z 0
+Published com.zjgsu.oes: DEBUG -> ERROR
+PASS task-service configuredLevel=ERROR effectiveLevel=ERROR
+Restored com.zjgsu.oes: ERROR -> DEBUG
+PASS task-service configuredLevel=DEBUG effectiveLevel=DEBUG
+After  (container image started-at restarts) 7fd05f774e90 a505808054d0 2026-11-29T09:01:30.914307665Z 0
+PASS dynamic refresh and restore without restart or rebuild
+
+PASS Week 10 Nacos Config tests
+exit=0

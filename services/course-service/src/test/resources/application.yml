@@ -6,6 +6,8 @@ spring:
       auto-registration:
         enabled: false
     nacos:
+      config:
+        enabled: false
       discovery:
         enabled: false
   datasource:
