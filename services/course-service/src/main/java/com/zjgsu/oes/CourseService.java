@@ -9,16 +9,21 @@ public class CourseService {
     private final CourseRepository courses;
     private final DependencyClient users;
     private final CourseArchiveRepository archives;
-    public CourseService(CourseRepository courses, DependencyClient users, CourseArchiveRepository archives) {
+    private final org.springframework.context.ApplicationEventPublisher events;
+    public CourseService(org.springframework.context.ApplicationEventPublisher events, CourseRepository courses, DependencyClient users, CourseArchiveRepository archives) {
+        this.events = events;
         this.courses = courses;
         this.users = users;
         this.archives = archives;
     }
+    @Transactional
     public Course create(CourseController.Create body) {
         users.require("/api/users/"+body.ownerId());
         var c=new Course(); c.id=UUID.randomUUID().toString(); c.ownerId=body.ownerId();
         c.title=body.title().strip(); c.sourceReference=body.sourceReference().strip();
-        return courses.saveAndFlush(c);
+        courses.saveAndFlush(c);
+        events.publishEvent(new CourseCreated(UUID.randomUUID().toString(), c.id, c.ownerId, c.title));
+        return c;
     }
     public List<Course> list() { return courses.findVisible(); }
     public Course get(String id) { return courses.findById(id).filter(c -> !archives.existsById(c.id)).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"Course does not exist")); }

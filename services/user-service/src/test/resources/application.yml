@@ -18,3 +18,8 @@ spring:
   sql:
     init:
       mode: always
+
+management:
+  health:
+    rabbit:
+      enabled: false

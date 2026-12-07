@@ -1,6 +1,14 @@
 server:
   port: ${SERVER_PORT:18081}
 spring:
+  rabbitmq:
+    listener:
+      simple:
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+        default-requeue-rejected: false
   cloud:
     nacos:
       discovery:
@@ -23,6 +31,9 @@ spring:
     init:
       mode: always
 management:
+  health:
+    rabbit:
+      enabled: ${MESSAGING_ENABLED:false}
   endpoints:
     web:
       exposure:

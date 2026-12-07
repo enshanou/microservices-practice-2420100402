@@ -12,3 +12,7 @@ CREATE TABLE IF NOT EXISTS course_archives (
  id VARCHAR(36) PRIMARY KEY,
  FOREIGN KEY (id) REFERENCES courses(id)
 );
+
+CREATE TABLE IF NOT EXISTS course_event_outbox (
+ event_id VARCHAR(36) PRIMARY KEY, payload TEXT NOT NULL
+);

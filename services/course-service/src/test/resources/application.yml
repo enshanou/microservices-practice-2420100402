@@ -22,3 +22,8 @@ dependency:
   service-name: user-service
   connect-timeout-ms: 200
   read-timeout-ms: 200
+
+management:
+  health:
+    rabbit:
+      enabled: false

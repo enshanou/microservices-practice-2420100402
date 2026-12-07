@@ -7,6 +7,21 @@ x-nacos-client: &nacos-client
   NACOS_GROUP: ${NACOS_GROUP:-COURSELENS_2420100402}
 
 services:
+  rabbitmq:
+    image: rabbitmq:4.3.6-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-courselens}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-courselens-local-demo}
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
   nacos:
     image: nacos/nacos-server:v3.2.4
     environment:
@@ -38,12 +53,16 @@ services:
       retries: 30
       start_period: 30s
   user-service:
-    image: courselens-user:week06
+    image: courselens-user:week11
     build: ./services/user-service
     restart: on-failure
     environment:
       <<: *nacos-client
       SERVER_PORT: 8080
+      MESSAGING_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-courselens}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-courselens-local-demo}
       AUTH_ENABLED: ${WEEK09_AUTH_ENABLED:-false}
       AUTH_JWT_SECRET: ${WEEK09_JWT_SECRET:-}
       AUTH_USER_PASSWORD_HASH: ${WEEK09_USER_PASSWORD_HASH:-}
@@ -52,6 +71,8 @@ services:
       DB_USER: user_app
       DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       user-db:
         condition: service_healthy
   course-db:
@@ -71,9 +92,11 @@ services:
       start_period: 30s
   course-service:
     <<: &course-service
-      image: courselens-course:week06
+      image: courselens-course:week11
       build: ./services/course-service
       depends_on:
+        rabbitmq:
+          condition: service_healthy
         course-db:
           condition: service_healthy
     environment:
@@ -81,6 +104,10 @@ services:
         <<: *nacos-client
         SERVER_PORT: 8080
         DB_URL: jdbc:mysql://course-db:3306/courselens_course?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+        MESSAGING_ENABLED: "true"
+        SPRING_RABBITMQ_HOST: rabbitmq
+        SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-courselens}
+        SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-courselens-local-demo}
         DB_USER: course_app
         DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       COURSE_INSTANCE_ID: course-1
@@ -155,6 +182,7 @@ services:
       timeout: 3s
       retries: 5
 volumes:
+  rabbit_data:
   user_data:
   course_data:
   task_data:
