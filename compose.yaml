@@ -37,7 +37,7 @@ services:
     ports:
       - "127.0.0.1:18080:8080"
       - "127.0.0.1:8848:8848"
-      - "127.0.0.1:9848:9848"
+      - "127.0.0.1:${NACOS_GRPC_PORT:-9848}:9848"
     volumes:
       - nacos_data:/home/nacos/data
       - nacos_logs:/home/nacos/logs
@@ -174,9 +174,14 @@ services:
     environment:
       JWT_SECRET: ${WEEK09_JWT_SECRET:-}
       USER_SERVICE_URL: http://user-service:8080
-      COURSE_SERVICE_URL: http://course-service:8080
+      NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?Set NACOS_PASSWORD in .env}
+      NACOS_NAMESPACE: ${NACOS_NAMESPACE:-}
+      NACOS_GROUP: ${NACOS_GROUP:-COURSELENS_2420100402}
       TASK_SERVICE_URL: http://task-service:8080
     depends_on:
+      - nacos
       - user-service
       - course-service
       - task-service

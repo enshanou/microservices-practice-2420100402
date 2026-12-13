@@ -1,3 +1,4 @@
+import { discoverCourse } from './course-discovery.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer, request as sendRequest } from 'node:http';
 
@@ -9,7 +10,7 @@ if (secret.length < 32 || secret.toString('base64url') !== process.env.JWT_SECRE
 const userService = new URL(process.env.USER_SERVICE_URL);
 const routes = [
   ['/api/users', userService, 'ADMIN'],
-  ['/api/courses', new URL(process.env.COURSE_SERVICE_URL)],
+  ['/api/courses', discoverCourse],
   ['/api/tasks', new URL(process.env.TASK_SERVICE_URL)],
 ];
 const canonicalPath = /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/;
@@ -116,6 +117,15 @@ const server = createServer((incoming, response) => {
     (route?.[0] === '/api/courses' && method === 'DELETE' ? 'ADMIN' : null);
   if (requiredRole && claims.role !== requiredRole) {
     return reply(response, 403, { error: 'Administrator access required' });
+  }
+  if (target === discoverCourse) {
+    return discoverCourse().then(instance => {
+      if (response.destroyed) return;
+      if (!instance) return reply(response, 503, { error: 'No healthy course-service instance' });
+      return forward(incoming, response, instance, claims);
+    }).catch(() => {
+      if (!response.destroyed) reply(response, 503, { error: 'Course service discovery unavailable' });
+    });
   }
   return forward(incoming, response, target, claims);
 });
