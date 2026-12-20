@@ -6,7 +6,8 @@ export function createGeneration(providers) {
     container.replaceChildren(template.content.cloneNode(true));
     const model = container.querySelector('[name=provider]');
     const choices = providers();
-    model.replaceChildren(...choices.map(choice => new Option(choice.label + ' · ' + choice.model, choice.id)));
+    model.replaceChildren(...choices.map(choice => new Option(
+      choice.model === 'local-transcript-mock' ? '离线演示 · 仅摘录字幕，不校对' : choice.label + ' · ' + choice.model, choice.id)));
     if (choices.some(choice => choice.id === previous.provider)) model.value = previous.provider;
     container.querySelector('[name=detail]').value = previous.detail ?? 'balanced';
     container.querySelector('[name=glossary]').value = previous.glossary ?? '';

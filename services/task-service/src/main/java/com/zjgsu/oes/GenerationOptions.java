@@ -15,11 +15,4 @@ public record GenerationOptions(
             glossary == null ? "" : glossary.strip(), personalize == null || personalize);
     }
 
-    String instruction() {
-        return switch (detail) {
-            case "brief" -> "简约：保留最关键的结论，每个主题用 1 到 2 条短句。";
-            case "detailed" -> "详细：解释概念的原因和步骤，保留课中例子、条件和易错点，使用完整句子。";
-            default -> "适中：每个主题总结核心概念和必要解释。";
-        };
-    }
 }

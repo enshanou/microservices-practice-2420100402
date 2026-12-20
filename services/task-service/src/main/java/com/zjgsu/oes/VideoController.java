@@ -30,7 +30,7 @@ public class VideoController {
         this.videos = videos;
     }
 
-    record Transcript(@NotBlank @Size(max = VideoService.MAX_TRANSCRIPT_BYTES) String text) {}
+    record Transcript(@NotBlank @Size(max = VideoService.MAX_TRANSCRIPT_BYTES) String text, @jakarta.validation.constraints.Positive @jakarta.validation.constraints.Max(3600) Long durationSeconds) {}
     record Link(@NotBlank @Pattern(regexp = "[a-f0-9-]{36}") String courseId,
                 @NotBlank @Size(max = 1200) String url, @Size(max = 200) String title, @Valid GenerationOptions options) {
         Link(String courseId, String url) { this(courseId, url, null, null); }
@@ -110,7 +110,7 @@ public class VideoController {
     public void complete(@PathVariable String id, @RequestHeader(value = TOKEN, required = false) String token,
                          @RequestHeader(value = "X-Video-Lease", required = false) String lease,
                          @Valid @RequestBody Transcript transcript) {
-        service.complete(id, token, lease, transcript.text());
+        service.complete(id, token, lease, transcript.text(), transcript.durationSeconds());
     }
 
     @PostMapping("/{id}/failure")

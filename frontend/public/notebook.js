@@ -55,14 +55,55 @@ export function createNotebookTools(html) {
       : '';
   }
 
+  function penIcon(ink) {
+    const plain = ink === 'underline' || ink === 'wave';
+    const tool = ink === 'clear' ? `
+      <g transform="rotate(40 20 19)">
+        <rect x="12" y="5" width="16" height="27" rx="4" fill="#ffc4ce" stroke="#a94571"/>
+        <path d="M12 16h16v10H12z" fill="#79a6ff" stroke="#3561bf"/>
+        <path d="M15 8v20" stroke="white" opacity=".72" stroke-width="2"/>
+        <path d="M25 8v20" stroke="#823158" opacity=".12" stroke-width="3"/>
+      </g>
+      <path d="M18 35h14m-1-5h2m-7 2h1" stroke="#5e7091" stroke-width="2"/>` :
+      plain ? `
+      <g transform="rotate(42 20 18)">
+        <path d="M16 4q0-2 2-2h4q2 0 2 2v18h-8z" fill="currentColor"/>
+        <path d="M16 7h8m-8 13h8" stroke="#153b85" stroke-width="1"/>
+        <path d="M18 4v15" stroke="#fff" stroke-opacity=".7" stroke-width="1.7"/>
+        <path d="M22.5 4v15" stroke="#103978" stroke-opacity=".2" stroke-width="2"/>
+        <path d="M16 22h8l-4 9z" fill="#d1e1fa" stroke="#375282"/>
+        <path d="M20 27v5" stroke="#162e59" stroke-width="2"/>
+      </g>
+      <path d="${ink === 'wave' ? 'M4 35q3-5 6 0t6 0 6 0 6 0 6 0' : 'M5 35h30'}" stroke="currentColor" stroke-width="2.4"/>` : `
+      <path d="M5 34h29" stroke="currentColor" stroke-width="5" opacity=".82"/>
+      <g transform="rotate(42 20 18)">
+        <path d="M16 27h8v5l-8 3z" fill="var(--tip)"/>
+        <path d="M13 6q0-3 3-3h8q3 0 3 3v16l-3 5h-8l-3-5z" fill="currentColor" stroke="var(--tip)"/>
+        <path d="M16 6v14" stroke="#fff" opacity=".8" stroke-width="2.4"/>
+        <path d="M24 5v15" stroke="var(--tip)" opacity=".3" stroke-width="4"/>
+        <path d="M13 21h14l-3 6h-8z" fill="#eff6ff" stroke="#415171"/>
+        <path d="M14 8h12" stroke="var(--tip)" stroke-width="1"/>
+        <path d="M18 5h5" stroke="#fff" opacity=".55"/>
+      </g>`;
+    return `<svg viewBox="0 0 40 40" aria-hidden="true" stroke="none" fill="none">${tool}</svg>`;
+  }
+
   function stationery(isMap) {
-    return `<div class="note-stationery">
-      <div class="stationery-heading"><strong>文具栏</strong><span id="stationery-hint" role="status">选中文字后添加标注</span></div>
+    const tools = { ...inkNames, clear:'清除标注' };
+    return `<div class="note-stationery" role="group" aria-label="笔记编辑工具">
       <div class="stationery-inks" role="group" aria-label="文字标注">
-        ${inkKinds.map(ink => `<button class="ink-button ink-${ink}" type="button" data-ink="${ink}"
-          aria-label="${inkNames[ink]}" title="${inkNames[ink]}">${inkNames[ink]}</button>`).join('')}
-        <button class="ink-button" type="button" data-ink="clear">清除标注</button>
+        ${Object.entries(tools).map(([ink,label]) =>
+          `<button class="ink-button" type="button" data-ink="${ink}" aria-label="${label}" title="${label}">${penIcon(ink)}</button>`).join('')}
       </div>
+      <div class="stationery-history">
+        <button type="button" data-history-step="undo" aria-label="撤销" aria-keyshortcuts="Control+z Meta+z" title="撤销 (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4-6 6 6 6M4 10h10a6 6 0 0 1 6 6v3"/></svg>
+        </button>
+        <button type="button" data-history-step="redo" aria-label="重做" aria-keyshortcuts="Control+y Control+Shift+z Meta+Shift+z" title="重做 (Ctrl+Y)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 6 6-6 6M20 10H10a6 6 0 0 0-6 6v3"/></svg>
+        </button>
+      </div>
+      <span id="stationery-hint" role="status">选中文字后标注</span>
       <div class="stationery-actions">
         <button class="secondary" type="button" data-append-section>${isMap ? '＋ 添加分支' : '＋ 添加章节'}</button>
         <button class="secondary" type="button" data-discard-edit>取消</button>
@@ -70,6 +111,26 @@ export function createNotebookTools(html) {
       </div>
       <p class="form-error" id="study-save-error" role="alert" hidden></p>
     </div>`;
+  }
+
+  function readChange(field, current) {
+    // Only copy the changed branch. Other blocks can be shared by undo snapshots.
+    const kind = field.dataset.noteBlock;
+    if (kind === 'summary') return { ...current, summary:collect(field) };
+    const index = Number(field.closest('[data-inline-section]').dataset.inlineSection);
+    const sections = current.sections.slice();
+    const section = sections[index] = { ...sections[index] };
+    if (kind === 'title') section.title = collect(field);
+    else if (kind === 'point') {
+      section.points = section.points.slice();
+      const item = field.closest('li');
+      section.points[Array.prototype.indexOf.call(item.parentNode.children, item)] = collect(field);
+    } else if (field.matches('[data-inline-time]')) {
+      section.startSeconds = field.validity.badInput ? NaN : field.value === '' ? null : Number(field.value);
+    } else if (field.matches('[data-inline-color]')) {
+      section.color = field.value;
+    }
+    return { ...current, sections };
   }
 
   function renderNotebook(note, { tab, editing, courseTitle, timeLink, hasVideo }) {
@@ -92,11 +153,18 @@ export function createNotebookTools(html) {
         </div>` : ''}</section>`;
     }).join('');
     if (isMap) {
-      return `${editing ? stationery(true) : '<p class="study-help">导图是精简提纲，独立保存。点「编辑导图」可以修改分支或用颜色标记重点。</p>'}
-        <div class="study-map" aria-label="课程主题和要点">
-          <div class="map-root"><small>课程主题</small><strong>${html(courseTitle)}</strong></div>
-          <div class="map-branches">${branches}</div>
-        </div>`;
+      const tree = `<div class="study-map${editing ? ' editing' : ''}" aria-label="课程主题和要点">
+        ${editing ? '' : '<svg class="map-links" aria-hidden="true"></svg>'}
+        <div class="map-root"><small>课程主题</small><strong>${html(courseTitle)}</strong></div>
+        <div class="map-branches">${branches}</div>
+      </div>`;
+      if (editing) return stationery(true) + tree;
+      return `<div class="map-tools"><span>导图与正文独立保存</span>
+        <div class="map-buttons" role="group" aria-label="导图缩放">
+          <button class="secondary" data-zoom="-10" aria-label="缩小">−</button>
+          <button class="secondary" data-zoom="reset" title="恢复原始大小并回到开头">100%</button>
+          <button class="secondary" data-zoom="10" aria-label="放大">＋</button>
+        </div></div><div class="map-viewport" tabindex="0" aria-label="思维导图画布">${tree}</div>`;
     }
     return `${editing ? stationery(false) : ''}
       <section class="note-summary${editing ? ' inline-editing' : ''}"><h3>课程摘要</h3>
@@ -171,9 +239,9 @@ export function createNotebookTools(html) {
       appearance: { marks, branchColors: draft.sections.map(section => section.color) } };
   }
 
-  function selection(panel) {
+  function selection(panel, includeCaret = false) {
     const current = window.getSelection();
-    if (!current?.rangeCount || current.isCollapsed) return null;
+    if (!current?.rangeCount || (!includeCaret && current.isCollapsed)) return null;
     const range = current.getRangeAt(0);
     const container = node => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('[data-note-block]');
     const field = container(range.startContainer);
@@ -186,7 +254,7 @@ export function createNotebookTools(html) {
     };
     const start = offset(range.startContainer, range.startOffset);
     const end = offset(range.endContainer, range.endOffset);
-    return end > start ? { field, start, end } : null;
+    return includeCaret || end > start ? { field, start, end } : null;
   }
 
   function setSelection(element, start, end) {
@@ -201,7 +269,7 @@ export function createNotebookTools(html) {
     const range = document.createRange();
     range.setStart(...point(start));
     range.setEnd(...point(end));
-    element.focus();
+    element.focus({preventScroll:true});
     const current = window.getSelection();
     current.removeAllRanges();
     current.addRange(range);
@@ -212,6 +280,7 @@ export function createNotebookTools(html) {
     const { field, start, end } = target;
     const item = collect(field);
     if (end > item.text.length) return false;
+    if (ink === 'clear' && !item.marks.some(mark => mark.end > start && mark.start < end)) return false;
     const replacements = ink === 'clear' ? inkKinds : highlights.includes(ink) ? highlights : ['underline', 'wave'];
     const toggleOff = item.marks.some(mark => mark.ink === ink && mark.start <= start && mark.end >= end);
     const result = [];
@@ -245,5 +314,5 @@ export function createNotebookTools(html) {
   function blankSection() {
     return { title: block(), points: [block()], startSeconds: null, color: 'default' };
   }
-  return { block, draftFromNote, renderNotebook, readDraft, revision, selection, applyInk, insertText, blankSection };
+  return { block, draftFromNote, renderNotebook, readDraft, readChange, revision, selection, setSelection, applyInk, insertText, blankSection };
 }

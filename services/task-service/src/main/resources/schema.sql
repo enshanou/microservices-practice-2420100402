@@ -79,3 +79,18 @@ CREATE TABLE IF NOT EXISTS video_collection_workflow (
  generation_options TEXT,
  FOREIGN KEY (id) REFERENCES video_collections(id)
 );
+
+CREATE TABLE IF NOT EXISTS task_event_metadata (
+ task_id VARCHAR(36) PRIMARY KEY,
+ event_owner_id VARCHAR(36),
+ event_course_title VARCHAR(200),
+ created_at BIGINT,
+ finished_at BIGINT,
+ published_at BIGINT,
+ FOREIGN KEY (task_id) REFERENCES processing_tasks(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS video_job_metrics (
+ task_id VARCHAR(36) PRIMARY KEY,
+ duration_seconds BIGINT,
+ FOREIGN KEY (task_id) REFERENCES video_jobs(task_id) ON DELETE CASCADE
+);

@@ -1,5 +1,11 @@
 # 课览 CourseLens
 
+## Week 14 服务扩展与在线演示
+
+沿用第 12 周的课程双实例、网关和服务调用，新增独立笔记服务、消息中心、学习统计、媒体转写缓存和监控告警。详见 [第 14 周作业](docs/homework/week-14/index.md)、[启动与演示](docs/homework/week-14/demo.md)和[验收记录](docs/homework/week-14/verification.md)。
+
+在仓库根目录运行 `powershell -ExecutionPolicy Bypass -File .\scripts\Start-Final.ps1`。看到 LIVE 和实际模型名后打开[工作台](http://127.0.0.1:28090/)和 [Grafana](http://127.0.0.1:23000/d/cl-system)。本地账号见被 Git 忽略的 `.final-login.json`。普通启动从 `.env` 读取在线模型配置，提交内容可能产生费用。仅显式加 `-DemoMode` 时使用离线摘录。
+
 ## Week 10 Nacos Config
 
 用户、课程和任务服务从 Nacos 读取各环境的日志级别。Data ID 和 Group 见 [配置说明](docs/configuration.md)，验收命令、截图和填报文字见 [Week 10 作业记录](docs/homework/week-10/index.md)。

@@ -242,6 +242,11 @@ public class VideoService {
 
     @Transactional
     public void complete(String id, String token, String lease, String text) {
+        complete(id, token, lease, text, null);
+    }
+
+    @Transactional
+    public void complete(String id, String token, String lease, String text, Long durationSeconds) {
         authenticate(token);
         lastWorkerPoll = System.currentTimeMillis();
         var task = lockedTask(id);
@@ -254,6 +259,7 @@ public class VideoService {
         if (video.sourceUrl != null && !Files.isRegularFile(filePath(id))) {
             throw error(HttpStatus.CONFLICT, "链接视频文件尚未保存");
         }
+        video.durationSeconds = durationSeconds;
         if (text.isBlank() || text.getBytes(StandardCharsets.UTF_8).length > MAX_TRANSCRIPT_BYTES) {
             finishFailed(task, "未识别到语音或转写正文超过 512 KB，请检查视频");
             return;

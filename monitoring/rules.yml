@@ -1,0 +1,39 @@
+groups:
+  - name: courselens
+    rules:
+      - alert: InstanceDown
+        expr: 'up == 0'
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} 指标采集失败，请检查实例和网络"
+      - alert: HighCPU
+        expr: 'process_cpu_usage > 0.8'
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} 进程 CPU 超过 80%"
+      - alert: HeapPressure
+        expr: 'sum by(instance)(jvm_memory_used_bytes{area="heap"}) / sum by(instance)(jvm_memory_max_bytes{area="heap"} > 0) > 0.85'
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} JVM 堆占用超过 85%"
+      - alert: TaskQueue
+        expr: 'max(courselens_tasks{status="PENDING"}) > 10'
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "超过 10 个任务等待处理"
+      - alert: TaskFailureRate
+        expr: 'sum(increase(courselens_task_finished_total{outcome="FAILED"}[10m])) / sum(increase(courselens_task_finished_total[10m])) > 0.2 and sum(increase(courselens_task_finished_total[10m])) >= 10'
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "10 分钟内完成至少 10 个任务且失败率超过 20%"
+      - alert: MessageBacklog
+        expr: 'sum(rabbitmq_queue_messages_ready) > 20'
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "RabbitMQ 中超过 20 条消息未消费"

@@ -24,11 +24,10 @@ public class TaskService {
         this.collections = collections;
     }
     public Task create(String courseId) {
-        verifyCourse(courseId);
-        return savePending(courseId);
+        return savePending(courseId, verifyCourse(courseId));
     }
 
-    private void verifyCourse(String courseId) {
+    private CourseClient.CourseDetails verifyCourse(String courseId) {
         try {
             var response = courses.findCourse(courseId);
             var course = response.getBody();
@@ -37,6 +36,7 @@ public class TaskService {
             }
             log.info("Feign course-service courseId={} instance={}", courseId,
                     response.getHeaders().getFirst("X-Course-Instance"));
+            return course;
         } catch (FeignException.NotFound e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course does not exist", e);
         } catch (DecodeException e) {
@@ -51,15 +51,25 @@ public class TaskService {
     }
 
     Task savePending(String courseId) {
+        return savePending(courseId, verifyCourse(courseId));
+    }
+
+    private Task savePending(String courseId, CourseClient.CourseDetails course) {
         if (collections.existsByActiveCourseId(courseId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "这门课正在按合集转写，请在任务记录查看进度");
         }
-        return reserve(courseId);
+        return reserve(courseId, course);
     }
 
     Task reserve(String courseId) {
+        return reserve(courseId, verifyCourse(courseId));
+    }
+
+    private Task reserve(String courseId, CourseClient.CourseDetails course) {
         var t=new Task(); t.id=UUID.randomUUID().toString(); t.courseId=courseId;
         t.status="PENDING"; t.activeCourseId=courseId;
+        t.eventOwnerId = course.ownerId();
+        t.eventCourseTitle = course.title();
         return tasks.saveAndFlush(t);
     }
     public List<Task> list() { return tasks.findAll(); }

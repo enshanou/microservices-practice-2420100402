@@ -16,6 +16,10 @@ class CourseMessaging {
     Declarables courseTopology() {
         var exchange = new DirectExchange(EXCHANGE);
         var queue = new Queue(QUEUE, true);
-        return new Declarables(exchange, queue, BindingBuilder.bind(queue).to(exchange).with(KEY));
+        var notifications = new Queue("courselens.notifications.events", true);
+        var statistics = new Queue("courselens.statistics.events", true);
+        return new Declarables(exchange, queue, BindingBuilder.bind(queue).to(exchange).with(KEY),
+                notifications, BindingBuilder.bind(notifications).to(exchange).with(KEY),
+                statistics, BindingBuilder.bind(statistics).to(exchange).with(KEY));
     }
 }

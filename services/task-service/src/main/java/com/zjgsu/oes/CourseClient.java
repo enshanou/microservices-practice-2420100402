@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 @FeignClient(name = "course-service")
 interface CourseClient {
-    record CourseDetails(String id) {}
+    record CourseDetails(String id, String ownerId, String title) {}
 
     @GetMapping("/api/courses/{id}")
     ResponseEntity<CourseDetails> findCourse(@PathVariable("id") String id);

@@ -1,6 +1,7 @@
 import { createLinkImport } from './link-import.js';
 import { createStudy } from './study.js';
 import { createGeneration } from './generation.js';
+import { createInsights } from './insights.js';
 
 const $ = selector => document.querySelector(selector);
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -13,6 +14,114 @@ const active = task => ['PENDING','RUNNING'].includes(task.status);
 const currentUser = () => state.users.find(u => u.id === state.selected);
 const myCourses = () => state.courses.filter(c => c.ownerId === state.selected);
 const myTasks = () => { const ids = new Set(myCourses().map(c => c.id)); return state.tasks.filter(t => ids.has(t.courseId)); };
+function courseArt(title) {
+  // The title determines the same illustration in search results and in the full library.
+  let seed = 2166136261;
+  for (const ch of title) seed = Math.imul(seed ^ ch.codePointAt(0), 16777619) >>> 0;
+  const kind = seed % 6;
+  const x = 180 + (seed % 100);
+  const paths = Array.from({ length: 30 }, (_, i) => {
+    const d = [
+      `M-10 ${100 + i} C${x} ${-130 + i * 6},${x - 110} ${230 - i * 4},410 ${4 - i * 2}`,
+      `M-5 ${20 + i * 2} Q${x} ${182 - i * 6},405 ${-30 + i * 5}`,
+      `M${-70 + i * 9} 150 Q${x - 110} ${-110 + i * 4},440 ${90 - i * 4}`,
+      `M-10 ${122 - i * 4} C100 ${138 - i * 5},${x} ${-140 + i * 7},420 ${72 + i}`,
+      `M-20 ${30 - i * 3} C140 ${200 - i * 4},${x + 25} ${-90 + i * 6},430 ${60 - i * 4}`,
+      `M-60 ${106 - i * 4} Q${x - 55} ${-70 + i * 7},425 ${110 - i * 5}`
+    ][kind];
+    return `<path d="${d}" opacity="${(0.24 + i / 72).toFixed(2)}"/>`;
+  });
+  const monument = [
+    `<g transform="translate(${x} 61) rotate(-28)">${[36,24,12,0].map(v =>
+      `<ellipse cx="${v}" rx="48" ry="74" fill="url(#rim)" fill-opacity=".38" stroke="white" stroke-width="2"/>`).join('')}</g>`,
+    `<circle cx="${x}" cy="92" r="63" fill="url(#glass)"/><circle cx="${x-95}" cy="39" r="17" fill="url(#edge)"/>
+     <ellipse cx="${x}" cy="86" rx="160" ry="30" stroke="white" fill="none" transform="rotate(-17 ${x} 86)"/>`,
+    `<g transform="translate(${x} 74) rotate(-9)">${[42,20,-2,-24].map(y =>
+      `<path d="M-105 ${y}l98-39 106 35-102 42Z" fill="url(#brandBlue)" fill-opacity=".69" stroke="white" stroke-width="1.5"/>`).join('')}</g>`,
+    `<g transform="translate(${x} 65) rotate(32)">${[98,78,58].map(r =>
+      `<ellipse rx="${r * .65}" ry="${r}" fill="none" stroke="url(#edge)" stroke-width="9"/>`).join('')}</g>`,
+    `<path d="M-10 104Q${x} -32 440 40V150H-10Z" fill="url(#rim)" opacity=".65"/>
+     <path d="M-10 110Q${x} -18 440 12V150H-10Z" fill="url(#shine)" opacity=".76"/>`,
+    `<g transform="translate(${x} 61) rotate(27)">${[0,1,2,3,4,5,6].map(i =>
+      `<rect x="${i * 32 - 110}" y="${20-i*12}" width="29" height="165" rx="6" fill="url(#edge)" fill-opacity=".72" stroke="#fff"/>`).join('')}</g>`
+  ][kind];
+  return `<svg class="cover-art art-${kind}" viewBox="0 0 400 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <g fill="none" stroke="#fff" stroke-width=".85">${paths.join('')}</g>${monument}
+    <circle cx="${x + 75}" cy="103" r="9" fill="url(#glint)"/>
+  </svg>`;
+}
+
+function setLayout(collapsed, list) {
+  document.body.classList.toggle('collapsed', collapsed);
+  const toggle = $('#sidebar-toggle');
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  toggle.title = collapsed ? '展开侧栏' : '折叠侧栏';
+  toggle.setAttribute('aria-label', toggle.title);
+  $('#course-grid').classList.toggle('as-list', list);
+  const view = $('#view-toggle');
+  view.innerHTML = icon(list ? 'grid' : 'list');
+  view.title = list ? '切换卡片视图' : '切换列表视图';
+  view.setAttribute('aria-label', view.title);
+  try { localStorage.setItem('courselens-layout', JSON.stringify({collapsed, list})); } catch {}
+}
+
+function bindLayout() {
+  let options;
+  try { options = JSON.parse(localStorage.getItem('courselens-layout')); } catch {}
+  setLayout(!!options?.collapsed, !!options?.list);
+  const isCollapsed = () => document.body.classList.contains('collapsed');
+  const isList = () => $('#course-grid').classList.contains('as-list');
+  $('#sidebar-toggle').addEventListener('click', () => setLayout(!isCollapsed(), isList()));
+  $('#view-toggle').addEventListener('click', () => setLayout(isCollapsed(), !isList()));
+  const search = $('#course-search');
+  const searchCourses = () => {
+    if ($('#courses-view').hidden || $('#overview').hidden) location.hash = '/courses';
+    else $('#courses-view').scrollIntoView({block:'start'});
+  };
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Enter') searchCourses();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      const opened = document.querySelector('.course-more[open], .study-export[open]');
+      if (opened) {
+        opened.open = false;
+        opened.querySelector('summary').focus();
+      }
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      search.focus();
+      search.select();
+    }
+  });
+  document.addEventListener('click', event => {
+    for (const menu of document.querySelectorAll('.course-more[open], .study-export[open]')) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  });
+}
+
+function updateMetric(selector, value) {
+  const node = $(selector);
+  if (node.textContent === String(value)) return;
+  node.textContent = value;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    node.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}], {duration:320});
+  }
+}
+
+function greet() {
+  const user = currentUser();
+  const name = user?.displayName?.trim() || '课览';
+  const hour = new Date().getHours();
+  const hello = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+  $('#page-title').textContent = user ? `${hello}，${name}` : '欢迎来到课览';
+  $('#account-name').textContent = name;
+  $('#account-kind').textContent = session.mode === 'final' ? '学习工作台' : '本地工作台';
+  document.querySelectorAll('.avatar').forEach(el => el.textContent = Array.from(name)[0].toUpperCase());
+}
+
 let toastTimer;
 function notify(message, error = false) {
   const toast = $('#toast'); toast.textContent = message; toast.classList.toggle('error', error); toast.hidden = false;
@@ -40,6 +149,7 @@ async function api(path, options = {}) {
   }
   return data;
 }
+const insights = createInsights({ api, escapeHTML, notify });
 function saveSelection(id) { state.selected = id; try { localStorage.setItem('courselens-user', id); } catch {} }
 function renderUsers() {
   const select = $('#user-select');
@@ -53,9 +163,9 @@ function empty(title, description, action = '') { return `<div class="empty-stat
 function render() {
   const courses = myCourses(), tasks = myTasks();
   const courseDataKnown = state.loaded.courses && state.loaded.users;
-  $('#stat-courses').textContent = courseDataKnown ? courses.length : '—';
-  $('#stat-active').textContent = courseDataKnown && state.loaded.tasks ? tasks.filter(active).length : '—';
-  $('#stat-completed').textContent = courseDataKnown && state.loaded.tasks ? tasks.filter(t=>t.status==='SUCCEEDED').length : '—';
+  updateMetric('#stat-courses', courseDataKnown ? courses.length : '—');
+  updateMetric('#stat-active', courseDataKnown && state.loaded.tasks ? tasks.filter(active).length : '—');
+  updateMetric('#stat-completed', courseDataKnown && state.loaded.tasks ? tasks.filter(t=>t.status==='SUCCEEDED').length : '—');
   $('#nav-course-count').textContent = courseDataKnown ? courses.length : '—';
   $('#nav-task-count').textContent = courseDataKnown && state.loaded.tasks ? tasks.length : '—';
   $('#course-count').textContent = courseDataKnown ? courses.length : '—';
@@ -63,10 +173,13 @@ function render() {
   const failures = Object.keys(state.errors).filter(k => state.errors[k]);
   const warning = $('#connection-warning'); warning.hidden = !failures.length;
   warning.textContent = failures.map(k=>errorLabels[k]).join('、') + '服务读取失败。已读取的数据会暂时保留，请恢复服务后刷新；相关写入操作已暂停。';
-  renderUsers(); renderCourses(courses, tasks); renderTasks(courses, tasks);
+  renderUsers();
+  if ($('#overview').dataset.view === 'courses') greet();
+  renderCourses(courses, tasks); renderTasks(courses, tasks);
 }
 function renderCourses(courses, tasks) {
   const grid = $('#course-grid');
+  if (!grid.querySelector('.course-card')) lastGrid = null;
   if (!state.loaded.users && state.errors.users) { grid.innerHTML = empty('暂时无法读取用户','请确认用户服务已启动，然后点击刷新。'); return; }
   if (!state.users.length && state.loaded.users) { grid.innerHTML = empty('先创建你的第一个用户','课程需要关联用户。创建后，就可以开始登记课程资料。','<button class="primary" data-action="new-user">新建用户</button>'); return; }
   if (!state.loaded.courses) { grid.innerHTML = empty(state.errors.courses ? '课程服务暂时无法连接' : '正在读取课程',state.errors.courses ? '请确认课程服务启动完成，再点击刷新。' : '请稍候…'); return; }
@@ -79,9 +192,14 @@ function renderCourses(courses, tasks) {
     grid.innerHTML = empty(courses.length ? '没有找到匹配的课程' : '第一门课程，从这里开始', courses.length ? '换一个关键词，或切换课程筛选条件。' : '登记课程名称和资料引用，为它建立一份可追踪的任务记录。', courses.length ? '' : '<button class="primary" data-action="new-course">'+icon('plus')+'新建课程</button>');
     return;
   }
-  grid.innerHTML = filtered.map((course, index) => card(course, index, tasks)).join('');
+  const markup = filtered.map(course => card(course, tasks)).join('');
+  if (lastGrid !== markup) {
+    grid.innerHTML = markup;
+    lastGrid = markup;
+  }
 }
-function card(course, index, tasks) {
+let lastGrid;
+function card(course, tasks) {
   const id = escapeHTML(course.id);
   const related = tasks.filter(task => task.courseId === course.id);
   const running = related.find(active);
@@ -94,12 +212,12 @@ function card(course, index, tasks) {
   const canUpload = !disabled && !busy && state.videoAvailable;
   const canLink = canUpload && state.linkAvailable;
   const canGenerate = !disabled && !busy && !state.errors.transcripts && state.model.configured;
-  const noteButton = latest ? `<button class="primary" data-note="${escapeHTML(latest.taskId)}">打开学习页</button>` : '';
+  const noteButton = latest ? `<button class="primary" data-note="${escapeHTML(latest.taskId)}">打开学习页${icon('arrow')}</button>` : '';
   const videoButton = `<button class="primary" data-video="${id}" ${canUpload ? '' : 'disabled'}>上传视频</button>`;
   const linkButton = `<button class="secondary" data-link="${id}" ${canLink ? '' : 'disabled'}
     title="${canLink ? '粘贴 B 站视频链接' : '本机链接转写暂不可用'}">链接转写</button>`;
   const generateButton = `<button class="primary" data-generate="${id}" ${canGenerate ? '' : 'disabled'}>生成笔记</button>`;
-  const status = batch ? '<span class="status RUNNING">合集转写中</span>' : running ? badge(running.status) : `<span class="status">${latest ? '笔记已就绪' : '可上传资料'}</span>`;
+  const status = batch ? '<span class="status RUNNING">合集转写中</span>' : running ? badge(running.status) : `<span class="status ${latest ? 'ready' : ''}">${latest ? '笔记已就绪' : '可上传资料'}</span>`;
   let mainAction = videoButton;
   let description = canUpload ? '上传视频或粘贴 B 站链接，自动转写并生成笔记。' : '视频转写暂不可用，请检查服务状态。';
   if (latest) {
@@ -131,14 +249,18 @@ function card(course, index, tasks) {
     !busy ? `<button class="text-button" data-history="${id}">查看任务记录</button>` : '',
     `<button class="text-button danger-text" data-delete-course="${id}" ${state.errors.courses ? 'disabled' : ''}>删除课程</button>`
   ].join('');
+  const type = latest ? 'file' : transcript ? 'book' : 'film';
   return `<article class="course-card">
+    <div class="course-cover">${courseArt(course.title)}
+      <span class="course-icon">${icon(type)}</span>${status}
+    </div>
     <div class="course-body">
-      <div class="course-top"><span class="course-icon cover-${index % 3}">${icon('book')}</span>${status}</div>
-      <h3>${escapeHTML(course.title)}</h3>
-      <p class="source-reference" title="${escapeHTML(course.sourceReference)}">${escapeHTML(course.sourceReference)}</p>
+      <h3 title="${escapeHTML(course.title)}">${escapeHTML(course.title)}</h3>
+      <p class="source-reference" title="${escapeHTML(course.sourceReference)}">${icon('link')}<span>${escapeHTML(course.sourceReference)}</span></p>
       <p class="course-description">${description}</p>
-      <div class="course-actions">${mainAction}${showLinkBesideVideo ? linkButton : ''}</div>
-      <details class="course-more"><summary>更多操作</summary><div>${extras}</div></details>
+      <div class="course-actions">${mainAction}${showLinkBesideVideo ? linkButton : ''}
+        <details class="course-more"><summary aria-label="更多操作" title="更多操作">${icon('more')}</summary><div>${extras}</div></details>
+      </div>
     </div></article>`;
 }
 function renderCollections(courses, tasks) {
@@ -215,8 +337,16 @@ function renderTasks(courses, tasks) {
     const action = `<div class="task-actions">
       ${note?.ready ? `<button class="text-button task-open" data-note="${escapeHTML(task.id)}">打开学习页</button>` : ''}
       <button class="text-button" data-task="${escapeHTML(task.id)}">任务详情</button></div>`;
-    return `<tr><td><div class="task-title" title="${escapeHTML(course?.title)}">${escapeHTML(course?.title || '课程不可见')}</div><span class="task-id">${escapeHTML(task.id.slice(0,8))}…</span></td><td>${badge(task.status)}</td><td><div class="failure-text" title="${escapeHTML(explanation)}">${escapeHTML(explanation)}</div></td><td>${action}</td></tr>`;
+    return `<tr><td><div class="task-title" title="${escapeHTML(course?.title)}">${escapeHTML(course?.title || '课程不可见')}</div><span class="task-id">${escapeHTML(task.id.slice(0,8))}…</span></td><td>${badge(task.status)}${task.status === 'RUNNING' ? '<div class="task-progress" role="progressbar" aria-label="任务处理中"></div>' : ''}</td><td><div class="failure-text" title="${escapeHTML(explanation)}">${escapeHTML(explanation)}</div></td><td>${action}</td></tr>`;
   }).join('')}</tbody></table></div>`;
+}
+function setNavigation(activeView) {
+  for (const link of document.querySelectorAll('[data-nav]')) {
+    const selected = link.dataset.nav === activeView;
+    link.classList.toggle('active', selected);
+    if (selected) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
 }
 function route() {
   const match = location.hash.match(/^#\/study\/([a-f0-9-]{36})$/);
@@ -224,26 +354,39 @@ function route() {
     history.replaceState(null, '', `#/study/${study.taskId()}`);
     return;
   }
+  $('#course-search').placeholder = !match && !['#/tasks','#/statistics','#/notifications'].includes(location.hash) ? '搜索课程或资料' : '搜索课程，按回车查看';
   $('#study-view').hidden = !match;
   $('#overview').hidden = !!match;
   if (match) {
     $('#breadcrumb-page').textContent = '学习页';
-    for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === 'tasks');
+    setNavigation('tasks');
     study.open(match[1]);
     window.scrollTo(0, 0);
     return;
   }
   study.close();
-  const view = location.hash.startsWith('#/tasks') ? 'tasks' : 'courses';
+  const finalView = session.mode === 'final' && ['#/notifications', '#/statistics'].includes(location.hash);
+  const view = finalView ? location.hash.slice(2) : location.hash.startsWith('#/tasks') ? 'tasks' : 'courses';
+  $('#notifications-view').hidden = view !== 'notifications';
+  $('#statistics-view').hidden = view !== 'statistics';
+  $('.stats').hidden = finalView;
   $('#courses-view').hidden = view !== 'courses';
   $('#tasks-view').hidden = view !== 'tasks';
-  for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === view);
-  $('#breadcrumb-page').textContent = view === 'courses' ? '课程资料' : '任务记录';
-  $('#page-index').textContent = view === 'courses' ? '学习手帐 · 01' : '学习手帐 · 02';
-  $('#page-title').textContent = view === 'courses' ? '课程资料' : '任务记录';
-  $('#page-subtitle').textContent = view === 'courses'
-    ? '新建课程，上传视频、粘贴 B 站链接或添加字幕。完成后打开学习页。'
-    : '查看转写与生成进度，或打开已完成的课程笔记。';
+  setNavigation(view);
+  const [title, subtitle] = {
+    courses: ['课程资料', '从一段视频，构建你的知识网络。'],
+    tasks: ['任务记录', '跟踪视频转写与笔记生成进度，查看已完成的学习资料。'],
+    notifications: ['消息中心', '查看课程更新与任务通知。'],
+    statistics: ['学习统计', '按时间查看课程和任务变化。视频时长按处理任务累计。']
+  }[view];
+  $('#overview').dataset.view = view;
+  $('#breadcrumb-page').textContent = title;
+  $('#page-title').textContent = title;
+  if (view === 'courses') greet();
+  $('#page-subtitle').textContent = subtitle;
+  window.scrollTo(0, 0);
+  if (view === 'notifications') insights.messages();
+  if (view === 'statistics') insights.statistics();
   $('#course-heading-actions').hidden = view !== 'courses';
 }
 async function health() {
@@ -303,6 +446,7 @@ function showTask(id) {
   const processing = note ? '校对与生成笔记' : video?.sourceUrl ? '获取链接视频并转写' : video ? '提取音频与转写' : '手动更新状态';
   const fields = [['课程', course?.title], ['任务类型', video?.sourceUrl ? '链接视频转写' : video ? '视频转写与笔记' : note ? '笔记生成' : '手动任务'],
     ['当前状态', statusNames[task.status]], ['处理说明', task.failureReason || (active(task) ? processing : '已结束')], ['任务编号', id]];
+  if (task.createdAt && Number.isFinite(Date.parse(task.createdAt))) fields.splice(1, 0, ['提交时间',new Date(task.createdAt).toLocaleString('zh-CN')]);
   $('#task-detail').innerHTML = `<dl>${fields.map(([name, value]) =>
     `<div class="detail-row"><dt>${escapeHTML(name)}</dt><dd>${escapeHTML(value)}</dd></div>`).join('')}</dl>`;
   const manual = !note && !video && !state.errors.notes && !state.errors.videos && active(task);
@@ -375,7 +519,7 @@ document.querySelectorAll('.refresh-data').forEach(button=>button.addEventListen
 $('#course-search').addEventListener('input',()=>renderCourses(myCourses(),myTasks()));
 $('#task-filter').addEventListener('change',()=>renderTasks(myCourses(),myTasks()));
 $('#clear-task-course').addEventListener('click',()=>{state.taskCourse=null;render();});
-document.querySelectorAll('[data-filter]').forEach(button=>button.addEventListener('click',()=>{state.filter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b===button));renderCourses(myCourses(),myTasks());}));
+document.querySelectorAll('[data-filter]').forEach(button=>button.addEventListener('click',()=>{state.filter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed', String(b.classList.toggle('active',b===button))));renderCourses(myCourses(),myTasks());}));
 document.addEventListener('click',event=>{
   const button=event.target.closest('button');if(!button)return;
   const menu = button.closest('.course-more');
@@ -414,7 +558,7 @@ $('#course-form').addEventListener('submit',async event=>{
   if(!title||!sourceReference){formError('#course-error',new Error('请填写课程名称和资料引用'));return;}
   if(!currentUser()){formError('#course-error',new Error('请先选择用户'));return;}
   button.disabled=true;
-  try {await api('/api/courses',{method:'POST',body:JSON.stringify({ownerId,title,sourceReference})});$('#course-dialog').close();state.filter='all';$('#course-search').value='';document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b.dataset.filter==='all'));location.hash='/courses';notify('课程已保存，可以为它提交任务');await loadData();}
+  try {await api('/api/courses',{method:'POST',body:JSON.stringify({ownerId,title,sourceReference})});$('#course-dialog').close();state.filter='all';$('#course-search').value='';document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed', String(b.classList.toggle('active',b.dataset.filter==='all'))));location.hash='/courses';notify('课程已保存，可以为它提交任务');await loadData();}
   catch(error){formError('#course-error',error);}finally{button.disabled=false;}
 });
 function openUpload(courseId) {
@@ -562,6 +706,8 @@ $('#login-form').addEventListener('submit', async event => {
   event.preventDefault();
   const button = event.currentTarget.querySelector('[type=submit]');
   button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  $('#login-error').hidden = true;
   try {
     await api('/api/session/login', { method: 'POST', body: JSON.stringify({
       username: $('#login-name').value.trim(), password: $('#login-password').value
@@ -570,6 +716,7 @@ $('#login-form').addEventListener('submit', async event => {
   } catch (error) {
     formError('#login-error', error);
   } finally {
+    button.removeAttribute('aria-busy');
     $('#login-password').value = '';
     button.disabled = false;
   }
@@ -586,9 +733,12 @@ async function start() {
     session = await api('/api/session');
     if (session.enabled && !session.userId) {
       loginDialog.showModal();
+      $('#login-name').focus();
       return;
     }
     $('#logout').hidden = !session.enabled;
+    for (const el of document.querySelectorAll('[data-final]')) el.hidden = session.mode !== 'final';
+    if (session.mode === 'final') insights.unread();
     $('#new-user').hidden = session.enabled;
     if (session.userId) saveSelection(session.userId);
     window.addEventListener('hashchange', route);
@@ -596,6 +746,7 @@ async function start() {
     route();
   } catch (error) { notify(error.message, true); }
 }
+bindLayout();
 start();
 
 setInterval(() => {
@@ -603,6 +754,11 @@ setInterval(() => {
   if (document.hidden || document.querySelector('dialog[open]:not(#task-dialog), .course-more[open]')) return;
   const detail = $('#task-dialog');
   if (detail.open && detail.querySelector('button:disabled')) return;
+  if (session.mode === 'final') {
+    insights.unread();
+    if (location.hash === '#/notifications') insights.messages();
+    if (location.hash === '#/statistics') insights.statistics();
+  }
   loadData().then(() => {
     if (detail.open && !detail.querySelector('button:disabled')) showTask(detail.dataset.taskId);
   });

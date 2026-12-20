@@ -20,3 +20,8 @@ scripts/__pycache__/
 /frontend/.workbench-settings.json.*.tmp
 
 /scripts/.video-python/
+
+.final-login.json
+.final-runtime/
+**/__pycache__/
+*.pid

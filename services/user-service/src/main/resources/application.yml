@@ -45,3 +45,6 @@ auth:
   jwt-secret: ${AUTH_JWT_SECRET:}
   user-password-hash: ${AUTH_USER_PASSWORD_HASH:}
   admin-password-hash: ${AUTH_ADMIN_PASSWORD_HASH:}
+  final-enabled: ${AUTH_FINAL_ENABLED:false}
+  final-user-id: ${AUTH_FINAL_USER_ID:11111111-1111-4111-8111-111111111111}
+  final-admin-id: ${AUTH_FINAL_ADMIN_ID:22222222-2222-4222-8222-222222222222}

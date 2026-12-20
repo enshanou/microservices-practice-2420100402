@@ -1,0 +1,18 @@
+server:
+  port: ${SERVER_PORT:18085}
+spring:
+  application:
+    name: note-service
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:}
+        namespace: ${NACOS_NAMESPACE:}
+        group: ${NACOS_GROUP:COURSELENS_2420100402}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

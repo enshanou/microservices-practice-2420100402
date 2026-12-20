@@ -33,24 +33,34 @@ class ApiTests {
                     ex.sendResponseHeaders(upstreamStatus,bytes.length); ex.getResponseBody().write(bytes);
                 } catch(Exception ignored) { } finally { ex.close(); }
             });
-            upstream.createContext("/chat/completions", ex -> {
+            upstream.createContext("/internal/notes/", ex -> {
                 try (ex) {
                     var json = new tools.jackson.databind.ObjectMapper();
-                    String prompt = json.readTree(ex.getRequestBody()).path("messages").path(1).path("content").asText();
-                    modelRequests.add(prompt);
-                    if (prompt.contains("\n选段：")) {
-                        byte[] response = json.writeValueAsBytes(java.util.Map.of("choices", java.util.List.of(
-                            java.util.Map.of("finish_reason", "stop", "message", java.util.Map.of("content", "例如：查询注册中心。")))));
-                        ex.sendResponseHeaders(200, response.length);
-                        ex.getResponseBody().write(response);
-                        return;
+                    Object result;
+                    switch (ex.getRequestURI().getPath()) {
+                        case "/internal/notes/config" -> result = new ModelNotes.Configuration(true, "test-model",
+                            java.util.List.of(new ModelNotes.Choice("default", "测试模型", "test-model")));
+                        case "/internal/notes/explain" -> {
+                            var request = json.readValue(ex.getRequestBody(), ModelNotes.Explanation.class);
+                            modelRequests.add(json.writeValueAsString(request));
+                            result = new ModelNotes.Answer("例如：查询注册中心。");
+                        }
+                        case "/internal/notes/generate" -> {
+                            var request = json.readValue(ex.getRequestBody(), ModelNotes.Generation.class);
+                            modelRequests.add(json.writeValueAsString(request));
+                            var paragraphs = new java.util.ArrayList<>(TranscriptParagraphs.group(request.transcript()));
+                            var first = paragraphs.getFirst();
+                            paragraphs.set(0, new TranscriptParagraphs.Paragraph(first.startSeconds(), first.text().replace('。', '！'), false));
+                            var sections = java.util.List.of(new ModelNotes.Section("要点", java.util.List.of("示例"), first.startSeconds()));
+                            result = new ModelNotes.Result("摘要", sections, paragraphs, null, new MindMap(sections, null));
+                        }
+                        default -> {
+                            ex.sendResponseHeaders(404, -1);
+                            return;
+                        }
                     }
-                    var first = json.readTree(prompt.substring(prompt.indexOf("字幕段落：") + "字幕段落：".length()).strip()).get(0);
-                    var correction = new ModelNotes.Correction(0, first.path("text").asText().replace('。', '！'), false);
-                    String note = json.writeValueAsString(new ModelNotes.Generated("摘要",
-                        java.util.List.of(new ModelNotes.Section("要点", java.util.List.of("示例"))), java.util.List.of(correction)));
-                    byte[] response = json.writeValueAsBytes(java.util.Map.of("choices", java.util.List.of(
-                        java.util.Map.of("finish_reason", "stop", "message", java.util.Map.of("content", note)))));
+                    byte[] response = json.writeValueAsBytes(result);
+                    ex.getResponseHeaders().set("Content-Type", "application/json");
                     ex.sendResponseHeaders(200, response.length);
                     ex.getResponseBody().write(response);
                 }
@@ -98,9 +108,7 @@ class ApiTests {
 
     @org.springframework.test.context.DynamicPropertySource
     static void configureModel(org.springframework.test.context.DynamicPropertyRegistry registry) {
-        registry.add("NOTES_API_BASE_URL", () -> "http://127.0.0.1:" + upstream.getAddress().getPort());
-        registry.add("NOTES_API_KEY", () -> "test-key");
-        registry.add("NOTES_MODEL", () -> "test-model");
+        registry.add("NOTE_SERVICE_URL", () -> "http://127.0.0.1:" + upstream.getAddress().getPort());
         registry.add("VIDEO_WORKER_TOKEN", () -> "test-worker");
         registry.add("BILIBILI_CATALOG_API", () -> "http://127.0.0.1:" + upstream.getAddress().getPort());
         registry.add("VIDEO_STORAGE_DIR", () -> "./target/video-test-storage");
@@ -166,9 +174,9 @@ class ApiTests {
         assertEquals(200, result.statusCode(), result.body());
         var content = new tools.jackson.databind.ObjectMapper().readTree(result.body());
         assertEquals(transcript, content.path("transcript").asText());
-        assertTrue(modelRequests.size() > 1);
-        assertTrue(modelRequests.getLast().contains("1200"));
-        assertEquals(modelRequests.size(), content.path("content").path("sections").size());
+        assertEquals(1, modelRequests.size());
+        assertTrue(modelRequests.getLast().contains("00:20:00"));
+        assertEquals(1, content.path("content").path("sections").size());
         assertTrue(content.path("reviewed").asBoolean());
         assertTrue(content.path("paragraphs").get(0).path("text").asText().contains("！"));
         assertFalse(content.path("paragraphs").get(0).path("needsReview").asBoolean());
@@ -420,7 +428,7 @@ class ApiTests {
         var explanation = request("POST", path + "/explain", "{\"mode\":\"example\",\"text\":\"查询注册中心\"}");
         assertEquals(200, explanation.statusCode(), explanation.body());
         assertEquals("例如：查询注册中心。", mapper.readTree(explanation.body()).path("answer").asText());
-        assertTrue(modelRequests.getLast().contains("选段：查询注册中心"));
+        assertEquals("查询注册中心", mapper.readTree(modelRequests.getLast()).path("text").asText());
         assertFalse(modelRequests.getLast().contains("字幕内容"));
     }
 

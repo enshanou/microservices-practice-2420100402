@@ -1,5 +1,38 @@
 import { createNotebookTools } from './notebook.js';
 
+function setupMap(panel) {
+  const map = panel.querySelector('.study-map');
+  const root = map.querySelector('.map-root');
+  const links = map.querySelector('.map-links');
+  const viewport = panel.querySelector('.map-viewport');
+  const branches = [...map.querySelectorAll('.map-branch')];
+  const drawLinks = () => {
+    const x = root.offsetLeft + root.offsetWidth;
+    const y = root.offsetTop + root.offsetHeight/2;
+    links.innerHTML = branches.map(branch => {
+      const left = branch.offsetLeft;
+      const mid = (left+x)/2;
+      const end = branch.offsetTop + branch.offsetHeight/2;
+      return `<path d="M${x} ${y} C${mid} ${y},${mid} ${end},${left} ${end}"/>`;
+    }).join('');
+  };
+  const observer = new ResizeObserver(drawLinks);
+  observer.observe(map);
+  let zoom = 100;
+  panel.querySelector('.map-buttons').addEventListener('click', event => {
+    const action = event.target.closest('[data-zoom]')?.dataset.zoom;
+    if (!action) return;
+    const old = zoom;
+    zoom = action === 'reset' ? 100 : Math.min(160,Math.max(60,zoom + Number(action)));
+    map.style.zoom = `${zoom}%`;
+    panel.querySelector('[data-zoom=reset]').textContent = `${zoom}%`;
+    viewport.scrollLeft = action === 'reset' ? 0 : (viewport.scrollLeft + viewport.clientWidth/2)*zoom/old - viewport.clientWidth/2;
+    viewport.scrollTop = action === 'reset' ? 0 : (viewport.scrollTop + viewport.clientHeight/2)*zoom/old - viewport.clientHeight/2;
+    drawLinks();
+  });
+  return observer;
+}
+
 export function createStudy({ api, notify, escapeHTML: html, onRegenerate, generation, canSendNotion, onOpen = () => {} }) {
   const notebook = createNotebookTools(html);
   const view = document.querySelector('#study-view');
@@ -16,6 +49,20 @@ export function createStudy({ api, notify, escapeHTML: html, onRegenerate, gener
   let selectedText = '', question = null;
   const pet = byId('pet-dialog');
   const petButton = byId('pet-trigger');
+  const selectionPet = byId('selection-pet');
+  let mapObserver;
+  function positionPet() {
+    const range = window.getSelection();
+    selectionPet.hidden = true;
+    if (!selectedText || !range?.rangeCount || range.isCollapsed || draft || pet.open || view.hidden || tab !== 'notes') return;
+    const rect = range.getRangeAt(0).getBoundingClientRect();
+    if (rect.bottom < 76 || rect.top > innerHeight) return;
+    selectionPet.hidden = false;
+    selectionPet.style.left = Math.max(8, Math.min(innerWidth - selectionPet.offsetWidth - 8, rect.left + (rect.width - selectionPet.offsetWidth) / 2)) + 'px';
+    selectionPet.style.top = Math.max(8,rect.top > 130 ? rect.top-49 : Math.min(innerHeight-48, rect.bottom+7)) + 'px';
+  }
+  window.addEventListener('scroll',positionPet,{passive:true});
+  window.addEventListener('resize',positionPet);
   const notionButton = byId('study-notion');
   const notionLink = byId('study-notion-result');
   const exportMenu = view.querySelector('.study-export');
@@ -66,7 +113,9 @@ export function createStudy({ api, notify, escapeHTML: html, onRegenerate, gener
   }
 
   function transcriptView() {
-    const help = note.reviewed
+    const help = note.model === 'local-transcript-mock'
+      ? '演示模式保留了语音识别原文，未校对术语和公式。'
+      : note.reviewed
       ? '按段落阅读。标有「待回看」的段落可点时间核对，也可以切换到原始识别。'
       : '这份旧结果已整理成段落。点「重新校对并生成」可生成一份带术语复核的新结果。';
     return `<div class="transcript-toolbar"><p class="study-help">${help}</p>
@@ -79,7 +128,66 @@ export function createStudy({ api, notify, escapeHTML: html, onRegenerate, gener
 
   const activeContent = () => tab === 'map' ? note.mindMap : note.content;
 
+  // Editor history belongs to one unsaved note or map. Never replay API calls.
+  const past = [], future = [];
+  let typingField, lastInputAt = 0, pendingCaret;
+  function clearHistory() {
+    past.length = future.length = 0;
+    typingField = pendingCaret = null;
+  }
+  function syncHistory() {
+    panel.querySelector('[data-history-step="undo"]').disabled = !past.length;
+    panel.querySelector('[data-history-step="redo"]').disabled = !future.length;
+  }
+  function bookmark(range = notebook.selection(panel, true)) {
+    if (!range) return null;
+    const {field, start, end} = range;
+    return {index:Array.prototype.indexOf.call(panel.querySelectorAll('[data-note-block]'),field), start, end};
+  }
+  function commitDraft(next, field = null, caret = null, composing = false) {
+    const now = performance.now();
+    if (!field || field !== typingField || (!composing && now - lastInputAt > 750)) {
+      past.push({draft, caret, y:window.scrollY});
+      if (past.length > 80) past.shift();
+    }
+    lastInputAt = now;
+    typingField = field;
+    pendingCaret = null;
+    future.length = 0;
+    draft = next;
+    syncHistory();
+    byId('study-save-error').hidden = true;
+  }
+  function stepHistory(direction) {
+    if (!draft || saving) return;
+    const undo = direction === 'undo';
+    const from = undo ? past : future;
+    if (!from.length) return;
+    (undo ? future : past).push({draft, caret:bookmark(), y:window.scrollY});
+    const snapshot = from.pop();
+    typingField = pendingCaret = null;
+    draft = snapshot.draft;
+    render();
+    if (snapshot.caret) {
+      const {index,start,end} = snapshot.caret;
+      const field = panel.querySelectorAll('[data-note-block]')[index];
+      if (field) notebook.setSelection(field,start,end);
+    }
+    window.scrollTo(0,snapshot.y);
+    byId('stationery-hint').textContent = undo ? '已撤销' : '已重做';
+  }
+  document.addEventListener('keydown', event => {
+    if (!draft || saving || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    if (!panel.contains(event.target) && event.target !== document.body) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    stepHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+  });
+
   function render() {
+    mapObserver?.disconnect();
+    selectionPet.hidden = true;
     for (const button of view.querySelectorAll('[data-study-tab]')) {
       button.setAttribute('aria-pressed', String(button.dataset.studyTab === tab));
       button.disabled = !!draft;
@@ -98,31 +206,35 @@ export function createStudy({ api, notify, escapeHTML: html, onRegenerate, gener
         tab, editing: !!draft, courseTitle: course.title, timeLink, hasVideo: !!note.videoTaskId
       }
     );
+    if (draft) syncHistory();
+    else clearHistory();
+    if (tab === 'map' && !draft) mapObserver = setupMap(panel);
     showLocation();
   }
 
-function editStructure(button) {
-  draft = notebook.readDraft(panel, draft);
-  const node = button.closest('[data-inline-section]');
-  const index = node ? Number(node.dataset.inlineSection) : null;
-  const data = button.dataset;
-  let focus;
-  if ('appendSection' in data) {
-    if (draft.sections.length >= 600) return;
-    draft.sections.push(notebook.blankSection());
-    focus = `[data-inline-section="${draft.sections.length - 1}"] [data-note-block="title"]`;
-  } else if ('removeSection' in data) {
-    draft.sections.splice(index, 1);
-  } else if ('appendPoint' in data) {
-    if (draft.sections[index].points.length >= 25) return;
-    draft.sections[index].points.push(notebook.block());
-    focus = `[data-inline-section="${index}"] li:last-child [data-note-block="point"]`;
-  } else {
-    draft.sections[index].points.splice(Number(data.removePoint), 1);
+  function editStructure(button) {
+    const next = notebook.readDraft(panel, draft);
+    const node = button.closest('[data-inline-section]');
+    const index = node ? Number(node.dataset.inlineSection) : null;
+    const data = button.dataset;
+    let focus;
+    if ('appendSection' in data) {
+      if (next.sections.length >= 600) return;
+      next.sections.push(notebook.blankSection());
+      focus = `[data-inline-section="${next.sections.length - 1}"] [data-note-block="title"]`;
+    } else if ('removeSection' in data) {
+      next.sections.splice(index, 1);
+    } else if ('appendPoint' in data) {
+      if (next.sections[index].points.length >= 25) return;
+      next.sections[index].points.push(notebook.block());
+      focus = `[data-inline-section="${index}"] li:last-child [data-note-block="point"]`;
+    } else {
+      next.sections[index].points.splice(Number(data.removePoint), 1);
+    }
+    commitDraft(next);
+    render();
+    if (focus) panel.querySelector(focus)?.focus();
   }
-  render();
-  if (focus) panel.querySelector(focus)?.focus();
-}
 
 async function saveInline(button) {
   if (!draft || saving) return;
@@ -184,7 +296,9 @@ async function saveInline(button) {
       course = loadedCourse;
       onOpen(course);
       byId('study-title').textContent = course.title;
-      byId('study-meta').textContent = note.videoTaskId ? note.model : `${note.fileName} · ${note.model}`;
+      const modelLabel = note.model === 'local-transcript-mock'
+        ? '离线演示 · 仅摘录原始字幕，未校对或整理公式' : note.model;
+      byId('study-meta').textContent = note.videoTaskId ? modelLabel : note.fileName + ' · ' + modelLabel;
       byId('study-video-title').textContent = note.fileName;
       const sourceLink = byId('study-original-link');
       sourceLink.hidden = !note.sourceUrl;
@@ -216,6 +330,9 @@ async function saveInline(button) {
   }
 
   function close() {
+    clearHistory();
+    mapObserver?.disconnect();
+    selectionPet.hidden = true;
     if (pet.open) pet.close();
     selectedText = '';
     question = null;
@@ -269,6 +386,8 @@ async function saveInline(button) {
       draft = notebook.draftFromNote(activeContent());
       render();
       panel.querySelector('[data-note-block]')?.focus();
+    } else if (data.historyStep) {
+      stepHistory(data.historyStep);
     } else if ('discardEdit' in data) {
       draft = null;
       render();
@@ -278,19 +397,28 @@ async function saveInline(button) {
     } else if (data.ink) {
       const selected = notebook.selection(panel) ?? savedSelection;
       const changed = notebook.applyInk(panel, selected, data.ink);
-      byId('stationery-hint').textContent = changed ? '标注已添加到正文，记得保存' : '请先在同一段文字内选中内容';
+      if (changed) commitDraft(notebook.readChange(selected.field, draft), null, bookmark(selected));
+      byId('stationery-hint').textContent = changed
+        ? (data.ink === 'clear' ? '已清除标注' : '已更新标注')
+        : selected && data.ink === 'clear' ? '选区内没有标注' : '请在同一段内选字';
     } else if ('appendSection' in data || 'removeSection' in data || 'appendPoint' in data || data.removePoint !== undefined) {
       editStructure(button);
     } else if ('usePosition' in data) {
       const field = button.closest('[data-inline-section]').querySelector('[data-inline-time]');
-      field.value = Math.min(3600, Math.floor(video.currentTime));
-    } else if (button === petButton) {
+      const seconds = Math.min(3600, Math.floor(video.currentTime));
+      if (field.value !== String(seconds)) {
+        field.value = seconds;
+        commitDraft(notebook.readChange(field, draft));
+      }
+    } else if (button === petButton || button === selectionPet) {
       if (!selectedText) return notify('先选中想了解的一段笔记。');
       if (selectedText.length > 2400) return notify('请选择 2400 字以内的一段。', true);
       question = { id, text: selectedText };
       byId('pet-excerpt').textContent = selectedText;
       byId('pet-answer').textContent = '';
       petModes.forEach(mode => mode.disabled = false);
+      selectionPet.hidden = true;
+      byId('pet-answer').removeAttribute('aria-busy');
       pet.showModal();
     } else if (button === notionButton) {
       if (!window.confirm('将当前已保存的笔记发送到配置的 Notion 页面下？')) return;
@@ -325,6 +453,7 @@ async function saveInline(button) {
     if (!current) return;
     petModes.forEach(button => button.disabled = true);
     const answer = byId('pet-answer');
+    answer.setAttribute('aria-busy', 'true');
     answer.textContent = '桌宠正在读这段笔记…';
     try {
       const result = await api('/api/tasks/notes/' + current.id + '/explain', {
@@ -334,13 +463,17 @@ async function saveInline(button) {
     } catch (error) {
       if (question === current && pet.open) answer.textContent = error.message;
     } finally {
-      if (question === current) petModes.forEach(button => button.disabled = false);
+      if (question === current) {
+        answer.removeAttribute('aria-busy');
+        petModes.forEach(button => button.disabled = false);
+      }
     }
   }
   petModes[0].addEventListener('click', () => ask('rephrase'));
   petModes[1].addEventListener('click', () => ask('example'));
   pet.addEventListener('close', () => { if (!pet.open) question = null; });
   petButton.addEventListener('mousedown', event => event.preventDefault());
+  selectionPet.addEventListener('mousedown', event => event.preventDefault());
   document.addEventListener('selectionchange', () => {
     const range = window.getSelection();
     if (tab === 'notes' && range && !range.isCollapsed && panel.contains(range.anchorNode) && panel.contains(range.focusNode)) {
@@ -350,34 +483,54 @@ async function saveInline(button) {
       selectedText = '';
       byId('pet-hint').textContent = '选中一段文字，请桌宠换个说法或举例。';
     }
+    positionPet();
     if (!draft) return;
     const selected = notebook.selection(panel);
     if (selected) savedSelection = selected;
     else if (document.activeElement?.matches('[data-note-block]')) savedSelection = null;
   });
   panel.addEventListener('mousedown', event => {
-    if (event.target.closest('[data-ink]')) event.preventDefault();
+    if (event.target.closest('[data-ink],[data-history-step]')) event.preventDefault();
   });
   panel.addEventListener('change', event => {
     if (event.target.matches('[data-inline-color]')) {
       event.target.closest('[data-inline-section]').dataset.branchColor = event.target.value;
+      commitDraft(notebook.readChange(event.target, draft));
     }
   });
+  panel.addEventListener('focusout', () => { typingField = pendingCaret = null; });
   panel.addEventListener('input', event => {
-    if (event.target.matches('[data-note-block]')) savedSelection = null;
+    if (!draft || !event.target.matches('[data-note-block],[data-inline-time]')) return;
+    savedSelection = null;
+    commitDraft(notebook.readChange(event.target, draft), event.target, pendingCaret, event.isComposing);
   });
   panel.addEventListener('beforeinput', event => {
     const field = event.target.closest('[data-note-block]');
-    if (!field || !['insertParagraph', 'insertLineBreak'].includes(event.inputType)) return;
+    if (!draft) return;
+    if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+      event.preventDefault();
+      stepHistory(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+      return;
+    }
+    if (!field) return;
+    pendingCaret = bookmark();
+    if (!['insertParagraph', 'insertLineBreak'].includes(event.inputType)) return;
     event.preventDefault();
-    if (field.dataset.noteBlock === 'summary') notebook.insertText(field, '\n');
+    if (field.dataset.noteBlock === 'summary') {
+      notebook.insertText(field, '\n');
+      commitDraft(notebook.readChange(field, draft), null, pendingCaret);
+      savedSelection = null;
+    }
   });
   panel.addEventListener('paste', event => {
     const field = event.target.closest('[data-note-block]');
     if (!field) return;
     event.preventDefault();
+    const caret = bookmark();
     const value = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
     notebook.insertText(field, field.dataset.noteBlock === 'summary' ? value : value.replace(/\n/g, ' '));
+    commitDraft(notebook.readChange(field, draft), null, caret);
+    savedSelection = null;
   });
   panel.addEventListener('drop', event => {
     if (event.target.closest('[data-note-block]')) event.preventDefault();

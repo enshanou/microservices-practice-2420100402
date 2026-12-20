@@ -1,4 +1,6 @@
 import { discoverCourse } from './course-discovery.mjs';
+import { authorizeFinal } from './final-access.mjs';
+import { observe, startMetrics } from './metrics.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer, request as sendRequest } from 'node:http';
 
@@ -8,10 +10,14 @@ if (secret.length < 32 || secret.toString('base64url') !== process.env.JWT_SECRE
 }
 
 const userService = new URL(process.env.USER_SERVICE_URL);
+const taskService = new URL(process.env.TASK_SERVICE_URL);
+const finalMode = process.env.FINAL_MODE === 'true';
 const routes = [
   ['/api/users', userService, 'ADMIN'],
   ['/api/courses', discoverCourse],
-  ['/api/tasks', new URL(process.env.TASK_SERVICE_URL)],
+  ['/api/tasks', taskService],
+  ...(finalMode ? [['/api/notifications', new URL(process.env.NOTIFICATION_SERVICE_URL)],
+    ['/api/statistics', new URL(process.env.STATISTICS_SERVICE_URL)]] : []),
 ];
 const canonicalPath = /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/;
 const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
@@ -59,16 +65,21 @@ function reply(response, status, body, headers = {}) {
   response.end(JSON.stringify(body));
 }
 
-function forward(incoming, response, target, claims) {
+function forward(incoming, response, target, claims, authorization = {}) {
   const headers = endToEndHeaders(incoming.headers);
   for (const name of ['host', 'authorization', 'forwarded', 'expect']) delete headers[name];
   for (const name of Object.keys(headers)) {
     const normalized = name.replaceAll('_', '-');
-    if (normalized.startsWith('x-auth-') || normalized.startsWith('x-forwarded-')) delete headers[name];
+    if ((normalized === 'x-user-id' || normalized.startsWith('x-auth-')) || normalized.startsWith('x-forwarded-')) delete headers[name];
   }
   if (claims) {
     headers['x-auth-user'] = claims.sub;
     headers['x-auth-role'] = claims.role;
+    if (authorization.userId) headers['x-user-id'] = authorization.userId;
+  }
+  if (authorization.body !== undefined) {
+    delete headers['transfer-encoding'];
+    headers['content-length'] = authorization.body.length;
   }
 
   const upstream = sendRequest({
@@ -90,10 +101,12 @@ function forward(incoming, response, target, claims) {
   });
   incoming.on('error', error => upstream.destroy(error));
   response.on('close', () => upstream.destroy());
-  incoming.pipe(upstream);
+  if (authorization.body !== undefined) upstream.end(authorization.body);
+  else incoming.pipe(upstream);
 }
 
 const server = createServer((incoming, response) => {
+  observe(incoming, response);
   const { method, url } = incoming;
   const path = url.split('?', 1)[0];
   if (!canonicalPath.test(path) || url.includes('#')) {
@@ -106,12 +119,28 @@ const server = createServer((incoming, response) => {
   }
 
   const route = routes.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`));
-  const target = method === 'GET' && path === '/api/auth/me' ? userService : route?.[1];
+  const healthTarget = finalMode && method === 'GET' && ({ '/api/health/users': userService, '/api/health/courses': discoverCourse, '/api/health/tasks': taskService })[path];
+  const target = method === 'GET' && path === '/api/auth/me' ? userService : healthTarget || route?.[1];
   if (!target) return reply(response, 404, { error: 'Route not found' });
 
   const claims = bearerClaims(incoming.headers.authorization);
   if (!claims) {
     return reply(response, 401, { error: 'Missing or invalid bearer token' }, { 'www-authenticate': 'Bearer' });
+  }
+  if (finalMode) {
+    if (url.includes('?') && (path !== '/api/statistics' || !/^\?days=(?:[1-9]|[1-8][0-9]|90)$/.test(url.slice(url.indexOf('?'))))) {
+      return reply(response, 400, { error: 'Invalid query parameters' });
+    }
+    return (async () => {
+      const instance = target === discoverCourse ? await discoverCourse() : target;
+      if (!instance) return reply(response, 503, { error: 'No healthy course-service instance' });
+      const authorization = await authorizeFinal(incoming, claims, instance, userService, taskService);
+      if (response.destroyed) return;
+      if (authorization.data !== undefined) return reply(response, 200, authorization.data, { 'cache-control': 'no-store' });
+      return forward(incoming, response, instance, claims, authorization);
+    })().catch(error => {
+      if (!response.destroyed) reply(response, error.status ?? 503, { error: error.status ? error.message : 'Business service unavailable' });
+    });
   }
   const requiredRole = route?.[2] ??
     (route?.[0] === '/api/courses' && method === 'DELETE' ? 'ADMIN' : null);
@@ -130,6 +159,7 @@ const server = createServer((incoming, response) => {
   return forward(incoming, response, target, claims);
 });
 
+startMetrics(Number(process.env.METRICS_PORT || 0));
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => {
   console.log('CourseLens gateway listening');
 });

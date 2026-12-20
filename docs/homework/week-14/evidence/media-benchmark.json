@@ -1,0 +1,30 @@
+{
+  "runs": [
+    {
+      "mode": "cold",
+      "seconds": 3.6702,
+      "duration": 22,
+      "chars": 117
+    },
+    {
+      "mode": "cached",
+      "seconds": 0.00183,
+      "duration": 22,
+      "chars": 117
+    }
+  ],
+  "metrics": {
+    "jobs_total": 0,
+    "failures_total": 0,
+    "cache_hits_total": 1,
+    "busy": 0,
+    "download_seconds_sum": 0,
+    "download_seconds_count": 0,
+    "extract_seconds_sum": 0.15600000000267755,
+    "extract_seconds_count": 1,
+    "whisper_seconds_sum": 3.485000000000582,
+    "whisper_seconds_count": 1,
+    "processing_seconds_sum": 0,
+    "processing_seconds_count": 0
+  }
+}

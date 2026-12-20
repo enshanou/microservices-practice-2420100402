@@ -42,12 +42,14 @@ export function sendJson(res, status, value, headers = {}) {
 
 export function createAccess(settings) {
   const accounts = new Map(Object.entries(settings.accounts ?? {}));
-  const enabled = settings.requireLogin === true || accounts.size > 0;
-  for (const account of accounts.values()) {
+  const finalMode = settings.mode === 'final';
+  const gateway = finalMode ? new URL(settings.gatewayUrl) : null;
+  const enabled = finalMode || settings.requireLogin === true || accounts.size > 0;
+  for (const account of finalMode ? [] : accounts.values()) {
     if (!new RegExp('^' + id + '$').test(account.userId) || !/^[0-9a-f]{32}$/.test(account.salt)
         || !/^[0-9a-f]{128}$/.test(account.passwordHash)) throw new Error('Invalid workbench account configuration');
   }
-  if (enabled && !accounts.size) throw new Error('Login requires at least one configured account');
+  if (!finalMode && enabled && !accounts.size) throw new Error('Login requires at least one configured account');
   const sessions = new Map();
   let attemptWindow = 0, attempts = 0;
   const publicOrigin = settings.publicOrigin ? new URL(settings.publicOrigin) : null;
@@ -63,8 +65,11 @@ export function createAccess(settings) {
     const token = req.headers.cookie?.split(';').map(part => part.trim())
       .find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
     const state = sessions.get(token);
-    if (!state || state.expiry <= Date.now()) return { token, account: null };
-    return { token, account: state.account };
+    if (!state || state.expiry <= Date.now()) {
+      if (token) sessions.delete(token);
+      return { token, account: null };
+    }
+    return { token, account: state.account, accessToken: state.accessToken };
   }
 
   function validateOrigin(req) {
@@ -81,7 +86,7 @@ export function createAccess(settings) {
   async function route(req, res, pathname) {
     if (pathname === '/api/session' && req.method === 'GET') {
       const { account } = session(req);
-      sendJson(res, 200, { enabled, userId: account?.userId ?? null, notion: !!notion(account) });
+      sendJson(res, 200, { enabled, mode: finalMode ? 'final' : 'legacy', userId: account?.userId ?? null, role: account?.role ?? null, notion: !!notion(account) });
       return true;
     }
     if (pathname === '/api/session/login' && req.method === 'POST' && enabled) {
@@ -91,6 +96,40 @@ export function createAccess(settings) {
       const { username, password } = bodyJson(await bodyBytes(req, 4096)) ?? {};
       const account = typeof username === 'string' ? accounts.get(username) : null;
       if (typeof password !== 'string' || password.length > 256) throw new RequestError(400, '请输入有效的密码');
+      if (finalMode) {
+        if (typeof username !== 'string' || username.length > 64 || password.length > 128) {
+          throw new RequestError(400, '请输入有效的账号与密码');
+        }
+        let response;
+        try {
+          response = await fetch(new URL('/api/auth/login', gateway), {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ username, password }), redirect: 'error', signal: AbortSignal.timeout(8000)
+          });
+        } catch { throw new RequestError(503, '登录服务暂时无法连接'); }
+        if (response.status === 401) throw new RequestError(401, '账号或密码错误');
+        if (!response.ok) throw new RequestError(response.status === 400 ? 400 : 503, '登录失败，请稍后重试');
+        const { accessToken, expiresIn } = await response.json();
+        if (typeof accessToken !== 'string' || !Number.isSafeInteger(expiresIn) || expiresIn <= 0 || expiresIn > 900) {
+          throw new RequestError(503, '登录服务返回异常');
+        }
+        const profile = await fetch(new URL('/api/auth/me', gateway), {
+          headers: { authorization: 'Bearer ' + accessToken }, redirect: 'error', signal: AbortSignal.timeout(8000)
+        }).catch(() => null);
+        if (!profile?.ok) throw new RequestError(503, '暂时无法读取登录身份');
+        const identity = await profile.json();
+        if (identity.username !== username || !new RegExp('^' + id + '$').test(identity.userId)
+            || !['USER','ADMIN'].includes(identity.role)) throw new RequestError(503, '登录身份异常');
+        const finalAccount = { userId: identity.userId, role: identity.role, username: identity.username };
+        const issuedAt = Date.now();
+        for (const [token, state] of sessions) if (state.expiry <= issuedAt) sessions.delete(token);
+        sessions.delete(session(req).token);
+        const token = randomBytes(32).toString('hex');
+        const seconds = Math.max(1, expiresIn - Math.ceil((issuedAt - now) / 1000));
+        sessions.set(token, { account: finalAccount, accessToken, expiry: issuedAt + seconds * 1000 });
+        sendJson(res, 200, { userId: finalAccount.userId }, { 'Set-Cookie': cookie(token, seconds) });
+        return true;
+      }
       const hash = await derive(password, Buffer.from(account?.salt ?? '0'.repeat(32), 'hex'), 64);
       if (!account || !timingSafeEqual(hash, Buffer.from(account.passwordHash, 'hex'))) {
         throw new RequestError(401, '账号或密码错误');
@@ -111,12 +150,12 @@ export function createAccess(settings) {
   }
 
   function notion(account) {
-    const config = enabled ? account?.notion : settings.notion;
+    const config = finalMode ? settings.notionByUser?.[account?.username] : enabled ? account?.notion : settings.notion;
     return typeof config?.token === 'string' && config.token && /^[a-f0-9-]{32,36}$/i.test(config.pageId) ? config : null;
   }
 
   async function authorize(account, method, path, bytes, upstream) {
-    if (!enabled) return;
+    if (!enabled || finalMode) return;
     if (!account) throw new RequestError(401, '请先登录');
     const own = async courseId => {
       if (typeof courseId !== 'string' || !new RegExp('^' + id + '$').test(courseId)
@@ -154,5 +193,5 @@ export function createAccess(settings) {
     }
     throw new RequestError(404, '请求地址不存在');
   }
-  return { enabled, session, validateOrigin, route, authorize, notion };
+  return { enabled, finalMode, gateway, session, validateOrigin, route, authorize, notion };
 }

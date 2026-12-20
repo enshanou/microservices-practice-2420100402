@@ -1,6 +1,11 @@
 server:
   port: ${SERVER_PORT:18083}
 spring:
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   task:
     scheduling:
       pool:
@@ -44,6 +49,9 @@ spring:
     init:
       mode: always
 management:
+  health:
+    rabbit:
+      enabled: ${MESSAGING_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -52,3 +60,6 @@ dependency:
   service-name: course-service
   connect-timeout-ms: ${CONNECT_TIMEOUT_MS:1500}
   read-timeout-ms: ${READ_TIMEOUT_MS:2000}
+
+messaging:
+  enabled: ${MESSAGING_ENABLED:false}

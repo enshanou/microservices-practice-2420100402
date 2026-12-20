@@ -8,7 +8,7 @@ import { exportNote } from './export-note.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const files = { '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'],
-  '/app.js': ['app.js', 'text/javascript'], '/study.js': ['study.js', 'text/javascript'], '/notebook.js': ['notebook.js', 'text/javascript'], '/link-import.js': ['link-import.js', 'text/javascript'], '/generation.js': ['generation.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+  '/app.js': ['app.js', 'text/javascript'], '/insights.js': ['insights.js', 'text/javascript'], '/study.js': ['study.js', 'text/javascript'], '/notebook.js': ['notebook.js', 'text/javascript'], '/link-import.js': ['link-import.js', 'text/javascript'], '/generation.js': ['generation.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
 const json = (res, status, error) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify({ error }));
@@ -34,8 +34,9 @@ export function createApp(backends = {
     }
     access.validateOrigin(req);
     if (await access.route(req, res, url.pathname)) return;
-    const { account } = access.session(req);
-    const api = url.pathname.match(/^\/api\/(users|courses|tasks)(?:\/|$)/);
+    const { account, accessToken } = access.session(req);
+    const authHeaders = access.finalMode && accessToken ? { Authorization: "Bearer " + accessToken } : {};
+    const api = url.pathname.match(access.finalMode ? /^\/api\/(users|courses|tasks|notifications|statistics)(?:\/|$)/ : /^\/api\/(users|courses|tasks)(?:\/|$)/);
     const health = url.pathname.match(/^\/api\/health\/(users|courses|tasks)$/);
     if (!api && !health) return json(res, 404, '请求地址不存在');
     const media = /^\/api\/tasks\/video\/[a-f0-9-]{36}\/media$/.test(url.pathname);
@@ -43,29 +44,29 @@ export function createApp(backends = {
     const methodAllowed = ['GET', 'POST', 'PATCH'].includes(req.method) || deleteCourse || (media && req.method === 'HEAD');
     if (!methodAllowed || (health && req.method !== 'GET'))
       return json(res, 405, '此操作不支持该请求方式');
-    if (api && access.enabled && !account) return json(res, 401, '请先登录');
-    if (api && access.enabled && url.search) return json(res, 400, '请求地址不能包含查询参数');
+    if ((api || access.finalMode) && access.enabled && !account) return json(res, 401, '请先登录');
+    if (api && access.enabled && url.search && !(access.finalMode && url.pathname === '/api/statistics')) return json(res, 400, '请求地址不能包含查询参数');
     if (/^\/api\/tasks\/video\/(?:claim|[^/]+\/(?:file|source-file|heartbeat|transcript|failure))$/.test(url.pathname)) {
       return json(res, 404, '请求地址不存在');
     }
     const upstreamJson = async pathname => {
       const key = pathname.split('/')[2];
       let response;
-      try { response = await fetch(new URL(pathname, backends[key]), { redirect: 'error', signal: AbortSignal.timeout(5000) }); }
+      try { response = await fetch(new URL(pathname, access.finalMode ? access.gateway : backends[key]), { headers: authHeaders, redirect: 'error', signal: AbortSignal.timeout(5000) }); }
       catch { throw new RequestError(503, '业务服务暂时无法连接'); }
-      if (!response.ok) throw new RequestError(response.status === 404 ? 404 : 503, '无法读取关联资料');
+      if (!response.ok) throw new RequestError(response.status === 401 || response.status === 404 || response.status === 403 ? response.status : 503, '无法读取关联资料');
       return response.json();
     };
     const catalog = req.method === 'POST' && ['/api/tasks/video/preview', '/api/tasks/video/collections'].includes(url.pathname);
     const exportMatch = url.pathname.match(/^\/api\/tasks\/notes\/([a-f0-9-]{36})\/(export\.md|export\.txt|notion)$/);
     const key = (api || health)[1];
-    const target = new URL(health ? '/actuator/health' : url.pathname + url.search, backends[key]);
+    const target = new URL(health && !access.finalMode ? '/actuator/health' : url.pathname + url.search, access.finalMode ? access.gateway : backends[key]);
     const subtitle = req.method === 'POST' && /^\/api\/courses\/[^/]+\/transcript$/.test(url.pathname);
     const noteEdit = req.method === 'PATCH' && /^\/api\/tasks\/notes\/[a-f0-9-]{36}(?:\/mind-map)?$/.test(url.pathname);
     const bodyLimit = noteEdit ? 2 * 1024 * 1024 : subtitle ? 400000 : 16384;
     const forward = (headers, body) => {
       const upstream = http.request(target, { method: req.method,
-        headers: { 'Accept': 'application/json', ...headers } }, response => {
+        headers: { 'Accept': 'application/json', ...headers, ...authHeaders } }, response => {
         const outgoing = { 'Content-Type': response.headers['content-type'] || 'application/json', 'Cache-Control': 'no-store' };
         if (media) {
           for (const name of ['accept-ranges', 'content-range', 'content-length']) {
@@ -125,8 +126,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     throw error;
   });
   const settings = JSON.parse(contents.replace(/^\uFEFF/, ''));
+  settings.mode = process.env.WORKBENCH_MODE || settings.mode || 'legacy';
+  if (settings.mode === 'final') {
+    settings.gatewayUrl = process.env.WORKBENCH_GATEWAY_URL || settings.gatewayUrl || 'http://127.0.0.1:8080';
+    settings.publicOrigin = process.env.WORKBENCH_PUBLIC_ORIGIN || settings.publicOrigin || 'http://127.0.0.1:' + port;
+  }
   const host = process.env.WORKBENCH_BIND || '127.0.0.1';
-  if (host !== '127.0.0.1' && (!settings.requireLogin || !settings.publicOrigin)) {
+  if (host !== '127.0.0.1' && (!(settings.requireLogin || settings.mode === 'final') || !settings.publicOrigin)) {
     throw new Error('Non-loopback deployment requires login and publicOrigin');
   }
   const server = createApp(undefined, settings);

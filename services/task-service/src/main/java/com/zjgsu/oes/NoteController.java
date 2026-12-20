@@ -22,7 +22,7 @@ public class NoteController {
         this.json = json;
     }
 
-    record Configuration(boolean configured, String model, List<ModelProfiles.Choice> providers) {}
+    record Configuration(boolean configured, String model, List<ModelNotes.Choice> providers) {}
     record Create(@NotBlank @Pattern(regexp = "[a-f0-9-]{36}") String courseId, @Valid GenerationOptions options) {}
     record Question(@NotBlank @Size(max = 2400) String text, @NotBlank @Pattern(regexp = "rephrase|example") String mode) {}
     record Note(String fileName, String model, ModelNotes.Result content, MindMap mindMap, String transcript,
@@ -42,7 +42,12 @@ public class NoteController {
 
     @GetMapping("/config")
     public Configuration config() {
-        return new Configuration(model.configured(), model.configured() ? model.model() : "", model.choices());
+        try {
+            var config = model.config();
+            return new Configuration(config.configured(), config.model(), config.providers());
+        } catch (org.springframework.web.server.ResponseStatusException unavailable) {
+            return new Configuration(false, "", List.of());
+        }
     }
 
     @PostMapping

@@ -140,3 +140,68 @@ test('Notion creates a page from the saved note using server-side credentials', 
   assert.equal(sent.children[0].paragraph.rich_text[0].text.content, '已保存');
   assert.equal(result.body.url, 'https://www.notion.so/fixture');
 });
+
+test('final workbench logs in through gateway and keeps JWT in its server session', async t => {
+  const own = '11111111-1111-4111-8111-111111111111';
+  const messageId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const mediaId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const secretToken = 'private-test-bearer';
+  const seen = [];
+  const gateway = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const row = { method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString() };
+    seen.push(row);
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/auth/login') {
+      const input = JSON.parse(row.body);
+      if (input.password !== 'valid-test-password') { res.writeHead(401).end('{}'); return; }
+      res.end(JSON.stringify({ accessToken: secretToken, expiresIn: 900 }));
+      return;
+    }
+    if (req.headers.authorization !== 'Bearer ' + secretToken) { res.writeHead(401).end('{}'); return; }
+    if (req.url === '/api/auth/me') {
+      res.end(JSON.stringify({ userId: own, username: 'week09-user', role: 'USER' }));
+    } else if (req.url.endsWith('/media')) {
+      res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes 0-2/3', 'Accept-Ranges': 'bytes' }).end('abc');
+    } else {
+      res.end(JSON.stringify({ count: 1 }));
+    }
+  });
+  await new Promise(resolve => gateway.listen(0, '127.0.0.1', resolve));
+  const proxy = createApp({ users: 'http://127.0.0.1:1', courses: 'http://127.0.0.1:1', tasks: 'http://127.0.0.1:1' },
+    { mode: 'final', gatewayUrl: 'http://127.0.0.1:' + gateway.address().port });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + proxy.address().port;
+  t.after(() => { proxy.closeAllConnections(); proxy.close(); gateway.closeAllConnections(); gateway.close(); });
+  assert.equal((await fetch(base + '/api/notifications')).status, 401);
+  const wrong = await fetch(base + '/api/session/login', { method: 'POST', body: JSON.stringify({ username: 'week09-user', password: 'invalid' }) });
+  assert.equal(wrong.status, 401);
+  const login = await fetch(base + '/api/session/login', { method: 'POST', body: JSON.stringify({ username: 'week09-user', password: 'valid-test-password' }) });
+  assert.equal(login.status, 200);
+  assert.deepEqual(await login.json(), { userId: own });
+  assert.doesNotMatch(login.headers.get('set-cookie'), new RegExp(secretToken));
+  assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const ask = (path, init = {}) => fetch(base + path, { ...init, headers: { cookie, ...init.headers } });
+  const session = await (await ask('/api/session')).json();
+  assert.equal(session.mode, 'final');
+  assert.equal(session.role, 'USER');
+  assert.equal(session.userId, own);
+  assert.equal(session.accessToken, undefined);
+  assert.equal((await ask('/api/statistics?days=30', { headers: { 'x-user-id': 'forged', authorization: 'Bearer attacker' } })).status, 200);
+  assert.equal(seen.at(-1).headers.authorization, 'Bearer ' + secretToken);
+  assert.equal(seen.at(-1).headers['x-user-id'], undefined);
+  assert.equal(seen.at(-1).url, '/api/statistics?days=30');
+  assert.equal((await ask('/api/notifications/' + messageId + '/read', { method: 'PATCH' })).status, 200);
+  assert.equal(seen.at(-1).method, 'PATCH');
+  assert.equal((await ask('/api/tasks/video/' + mediaId + '/media', { headers: { range: 'bytes=0-2' } })).status, 206);
+  assert.equal(seen.at(-1).headers.range, 'bytes=0-2');
+  const form = new FormData();
+  form.append('file', new Blob(['video bytes'], { type: 'video/mp4' }), 'fixture.mp4');
+  assert.equal((await ask('/api/tasks/video/upload/' + own, { method: 'POST', body: form })).status, 200);
+  assert.match(seen.at(-1).body, /video bytes/);
+  assert.match(seen.at(-1).headers['content-type'], /^multipart\/form-data/);
+  await ask('/api/session/logout', { method: 'POST' });
+  assert.equal((await ask('/api/courses')).status, 401);
+});

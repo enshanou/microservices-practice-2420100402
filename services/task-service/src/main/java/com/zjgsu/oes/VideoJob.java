@@ -12,6 +12,7 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "video_jobs")
 @SecondaryTable(name = "video_job_links")
 @SecondaryTable(name = "video_job_workflow")
+@SecondaryTable(name = "video_job_metrics")
 public class VideoJob {
     @Id
     @Column(length = 36)
@@ -24,6 +25,8 @@ public class VideoJob {
     @Column(table = "video_job_workflow", columnDefinition = "TEXT")
     public String generationOptions;
     public long queuedAt;
+    @Column(table = "video_job_metrics")
+    public Long durationSeconds;
     public Long claimedAt;
     @Column(table = "video_job_workflow")
     public Integer recoveryCount;

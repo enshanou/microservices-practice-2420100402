@@ -1,0 +1,668 @@
+{
+  "title": "CourseLens · 课程处理",
+  "uid": "cl-jobs",
+  "schemaVersion": 40,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "tags": [
+    "CourseLens"
+  ],
+  "links": [
+    {
+      "type": "link",
+      "title": "服务运行",
+      "url": "/d/cl-system"
+    },
+    {
+      "type": "link",
+      "title": "课程处理",
+      "url": "/d/cl-jobs"
+    },
+    {
+      "type": "link",
+      "title": "告警",
+      "url": "http://127.0.0.1:29093",
+      "targetBlank": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "任务成功",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "max(courselens_tasks{status=\"SUCCEEDED\"})",
+          "legendFormat": "任务成功"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "等待处理",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "max(courselens_tasks{status=\"PENDING\"})",
+          "legendFormat": "等待处理"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "转写缓存命中",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "courselens_media_cache_hits_total",
+          "legendFormat": "转写缓存命中"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "已处理视频任务",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "courselens_media_jobs_total",
+          "legendFormat": "已处理视频任务"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "任务状态分布",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "max by(status)(courselens_tasks)",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "每分钟完成任务数 · 近 5 分钟均值",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "sum by(outcome)(rate(courselens_task_finished_total[5m]))*60",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "媒体各阶段平均耗时 · 本次启动",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "label_replace(courselens_media_download_seconds_sum / clamp_min(courselens_media_download_seconds_count,1),\"stage\",\"下载与读取\",\"job\",\".*\") or label_replace(courselens_media_extract_seconds_sum / clamp_min(courselens_media_extract_seconds_count,1),\"stage\",\"提取音频\",\"job\",\".*\") or label_replace(courselens_media_whisper_seconds_sum / clamp_min(courselens_media_whisper_seconds_count,1),\"stage\",\"Whisper 转写\",\"job\",\".*\")",
+          "legendFormat": "{{stage}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "笔记服务平均耗时 · 含演示和缓存",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "sum by(operation)(note_operations_seconds_sum) / sum by(operation)(note_operations_seconds_count)",
+          "legendFormat": "{{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "各服务累计消费事件",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "sum by(instance)(courselens_events_consumed_total)",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "任务失败率 · 近 10 分钟",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "sum(increase(courselens_task_finished_total{outcome=\"FAILED\"}[10m])) / clamp_min(sum(increase(courselens_task_finished_total[10m])),1)",
+          "legendFormat": "任务失败率 · 近 10 分钟"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "转写工作进程 · 1 忙碌 / 0 空闲",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "courselens_media_busy",
+          "legendFormat": "转写工作进程 · 1 忙碌 / 0 空闲"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "笔记服务调用次数",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "sum by(operation,outcome)(note_operations_seconds_count)",
+          "legendFormat": "{{operation}} · {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "实际模型 HTTP 请求累计次数",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "sum by(provider,outcome)(note_model_http_seconds_count) or vector(0)",
+          "legendFormat": "{{provider}} · {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "模型模式 · 1 本地联调 / 0 外部配置",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cl-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cl-prom"
+          },
+          "expr": "note_model_mock_enabled",
+          "legendFormat": "联调模式"
+        }
+      ]
+    }
+  ]
+}

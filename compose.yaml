@@ -135,14 +135,12 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
-  task-service:
-    image: courselens-task:week06
-    build: ./services/task-service
+  note-service:
+    image: courselens-note:final
+    build: ./services/note-service
     environment:
       <<: *nacos-client
       SERVER_PORT: 8080
-      DB_URL: jdbc:mysql://task-db:3306/courselens_task?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
-      DB_USER: task_app
       NOTES_API_BASE_URL: ${NOTES_API_BASE_URL:-}
       NOTES_API_KEY: ${NOTES_API_KEY:-}
       NOTES_MODEL: ${NOTES_MODEL:-}
@@ -158,12 +156,23 @@ services:
       NOTES_KIMI_API_BASE_URL: ${NOTES_KIMI_API_BASE_URL:-}
       NOTES_KIMI_API_KEY: ${NOTES_KIMI_API_KEY:-}
       NOTES_KIMI_MODEL: ${NOTES_KIMI_MODEL:-}
+  task-service:
+    image: courselens-task:week06
+    build: ./services/task-service
+    environment:
+      <<: *nacos-client
+      SERVER_PORT: 8080
+      DB_URL: jdbc:mysql://task-db:3306/courselens_task?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: task_app
+      NOTE_SERVICE_URL: http://note-service:8080
       VIDEO_WORKER_TOKEN: ${VIDEO_WORKER_TOKEN:-}
       VIDEO_STORAGE_DIR: /app/media
       DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     volumes:
       - video_data:/app/media
     depends_on:
+      note-service:
+        condition: service_started
       task-db:
         condition: service_healthy
   gateway-service:

@@ -13,8 +13,14 @@ class ModelProfiles {
     record Profile(String provider, String label, String url, String key, String model, boolean claude) {}
     record Choice(String id, String label, String model) {}
     private final Map<String, Profile> profiles = new LinkedHashMap<>();
+    private final boolean mock;
 
     ModelProfiles(Environment env) {
+        mock = env.getProperty("NOTES_MOCK_ENABLED", Boolean.class, false);
+        if (mock) {
+            profiles.put("default", new Profile("default", "本地联调模型", "", "", "local-transcript-mock", false));
+            return;
+        }
         add(env, "default", "默认模型", "NOTES_", "", false);
         add(env, "deepseek", "DeepSeek", "NOTES_DEEPSEEK_", "https://api.deepseek.com", false);
         add(env, "gpt", "GPT", "NOTES_GPT_", "https://api.openai.com/v1", false);
@@ -31,6 +37,8 @@ class ModelProfiles {
             profiles.put(provider, new Profile(provider, label, url, key, model, claude));
         }
     }
+
+    boolean mock() { return mock; }
 
     String defaultId() {
         return profiles.keySet().stream().findFirst().orElse("default");
