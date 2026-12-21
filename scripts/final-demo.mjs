@@ -1,4 +1,4 @@
-// Uses only the local final project. Intentionally leaves sample records for the presentation.
+// Exercises the upgraded CourseLens project. Sample records persist in the original databases.
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ async function api(path,method='GET',data) {
   if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];
   return r.status===204?null:r.json();
 }
-const docker=(...args)=>execFileSync('docker',['compose','--env-file','.env.final','-f','compose.final.yaml',...args],
+const docker=(...args)=>execFileSync('docker',['compose',...args],
   {cwd:fileURLToPath(root),encoding:'utf8',timeout:90000,windowsHide:true});
 const loggedIn=await api('session/login','POST',credentials);
 const ownerId=loggedIn.userId;
@@ -103,20 +103,37 @@ async function outage(){
   await until(()=>docker('logs','--since',since,'alert-log').split('\n').some(line=>line.includes(target)&&line.includes('resolved')));
   console.log('PASS course-2 recovered, local webhook received firing and resolved');
 }
+// Recreate only user-service with the requested listener setting. This never
+// publishes control endpoints or stops the statistics consumer independently.
+async function notificationsEnabled(enabled) {
+  execFileSync('docker',['compose','up','-d','--no-deps','user-service'],{
+    cwd:fileURLToPath(root),windowsHide:true,timeout:120000,
+    env:{...process.env, NOTIFICATIONS_CONSUMER_ENABLED:String(enabled)}
+  });
+  await until(async()=>{
+    if (!(await api('statistics')).trend) return false;
+    const rows=docker('exec','-T','rabbitmq','rabbitmqctl','-q','list_queues','name','consumers');
+    const counts=Object.fromEntries(rows.trim().split(/\r?\n/).map(row=>row.trim().split(/\s+/)));
+    return counts['courselens.notifications.events'] === (enabled?'1':'0') &&
+      counts['courselens.statistics.events'] === '1';
+  },120000);
+}
 async function backlog(){
-  const target='notification-service';
   const stats=await api('statistics');
   let created;
-  try{
-    docker('stop',target);
+  try {
+    await notificationsEnabled(false);
     created=await sample('异步通知 · 消费恢复示例 '+new Date().toLocaleTimeString('zh-CN'));
     await until(async()=> (await api('statistics')).coursesCreated>stats.coursesCreated);
     await until(()=>/courselens\.notifications\.events\s+[1-9]/.test(docker('exec','-T','rabbitmq','rabbitmqctl','list_queues','name','messages_ready')));
-    console.log('PASS notification offline, course and statistics available, message queued');
-  } finally {docker('start',target)}
+    assert.equal((await messages(created.id)).length,0);
+    console.log('PASS notification consumer paused, statistics updated, message queued');
+  } finally {
+    await notificationsEnabled(true);
+  }
   await eventFor(created.id,null);
   assert.equal((await messages(created.id)).length,1);
-  console.log('PASS exactly one notification delivered after restart');
+  console.log('PASS exactly one notification delivered after resuming consumption');
 }
 const mode=process.argv[2];
 try {

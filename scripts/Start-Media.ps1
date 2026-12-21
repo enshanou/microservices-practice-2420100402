@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$python = [string]((Get-Content -LiteralPath "$root\.env.final" -Encoding UTF8 | Where-Object { $_ -match '^VIDEO_PYTHON=' }) -replace '^VIDEO_PYTHON=', '')
+$python = [string]((Get-Content -LiteralPath "$root\.env" -Encoding UTF8 | Where-Object { $_ -match '^VIDEO_PYTHON=' }) -replace '^VIDEO_PYTHON=', '')
 $python = $python.Trim("'").Trim('"')
-if (-not $python -or !(Test-Path -LiteralPath $python)) { throw 'Set VIDEO_PYTHON, VIDEO_FFMPEG, VIDEO_WHISPER_MODEL in .env.final first.' }
+if (-not $python -or !(Test-Path -LiteralPath $python)) { throw 'Set VIDEO_PYTHON, VIDEO_FFMPEG, VIDEO_WHISPER_MODEL in .env first.' }
 $runtime = Join-Path $root '.final-runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 $script = Join-Path $root 'services\media-service\worker.py'

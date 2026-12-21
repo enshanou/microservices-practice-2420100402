@@ -10,5 +10,5 @@ if (Test-Path -LiteralPath $workerFile) {
         Stop-Process -Id $workerId
     }
 }
-docker compose --env-file .env.final -f compose.final.yaml stop
+docker compose stop
 if ($LASTEXITCODE -ne 0) {throw 'Compose stop failed'}

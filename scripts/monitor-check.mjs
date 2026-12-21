@@ -1,4 +1,3 @@
-import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 export async function get(url) {
@@ -15,9 +14,19 @@ export async function until(check, timeout=120000) {
   }
   throw error??Error('Condition not reached in '+timeout+'ms');
 }
+const expected = ['user-service:8080','course-service:8080','course-service-replica:8080',
+  'task-service:8080','note-service:8080','gateway-service:9090','media-service:8080','rabbitmq:15692'];
+// Instant up queries can still return samples from removed targets after a restart.
+async function activeTargets() {
+  return (await get('29090/api/v1/targets?state=active')).data.activeTargets;
+}
+function ready(targets) {
+  return targets.length === expected.length && expected.every(name =>
+    targets.some(t => t.labels.instance === name && t.health === 'up'));
+}
 export async function verify(){
-  const targets=await query('up');
-  console.table(Object.fromEntries(targets.map(t=>[t.metric.instance, t.value[1]==='1'?'UP':'DOWN'])));
+  const targets=await activeTargets();
+  console.table(Object.fromEntries(targets.map(t=>[t.labels.instance, t.health.toUpperCase()])));
   const rules=(await get('29090/api/v1/rules')).data.groups.flatMap(g=>g.rules);
   assert.ok(rules.length>=6 && rules.every(r=>r.health==='ok'),'Prometheus rules');
   console.log(rules.length,'alert rules OK');
@@ -31,9 +40,9 @@ export async function verify(){
   }
   const alerts=await get('29093/api/v2/alerts');
   console.log('Active alerts:',alerts.map(a=>a.labels.alertname+' '+(a.labels.instance??'')));
-  assert.ok(targets.length===10 && targets.every(t=>t.value[1]==='1'),'All 10 targets should be UP');
+  assert.ok(ready(targets),'All '+expected.length+' targets should be UP');
 }
 if(process.argv[1]?.endsWith('monitor-check.mjs')){
-  if(process.argv.includes('--wait'))await until(async()=>Number((await query('sum(up)'))[0].value[1])===10,240000);
+  if(process.argv.includes('--wait'))await until(async()=>ready(await activeTargets()),240000);
   await verify();
 }

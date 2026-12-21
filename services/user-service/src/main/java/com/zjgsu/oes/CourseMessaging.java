@@ -12,10 +12,20 @@ class CourseMessaging {
     static final String QUEUE = "courselens.user.course-notifications";
     static final String KEY = "course.created.v1";
 
+    static final String NOTIFICATIONS = "courselens.notifications.events";
+    static final String STATISTICS = "courselens.statistics.events";
+    private static final String FINISHED = "task.finished.v1";
+
     @Bean
     Declarables courseTopology() {
         var exchange = new DirectExchange(EXCHANGE);
         var queue = new Queue(QUEUE, true);
-        return new Declarables(exchange, queue, BindingBuilder.bind(queue).to(exchange).with(KEY));
+        var notifications = new Queue(NOTIFICATIONS, true);
+        var statistics = new Queue(STATISTICS, true);
+        return new Declarables(exchange, queue, BindingBuilder.bind(queue).to(exchange).with(KEY),
+            notifications, BindingBuilder.bind(notifications).to(exchange).with(KEY),
+            BindingBuilder.bind(notifications).to(exchange).with(FINISHED),
+            statistics, BindingBuilder.bind(statistics).to(exchange).with(KEY),
+            BindingBuilder.bind(statistics).to(exchange).with(FINISHED));
     }
 }

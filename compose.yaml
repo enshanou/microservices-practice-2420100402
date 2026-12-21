@@ -1,5 +1,14 @@
 name: courselens-week06
+x-runtime: &runtime
+  JAVA_TOOL_OPTIONS: "-Xms48m -Xmx256m -Xss512k -XX:ActiveProcessorCount=2 -XX:+UseSerialGC"
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+  MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: "true"
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 6
+  SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: 1
+  WEEK10_ACTUATOR_ENDPOINTS: health,prometheus
 x-nacos-client: &nacos-client
+  <<: *runtime
+  SERVER_PORT: 8080
   NACOS_SERVER_ADDR: nacos:8848
   NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
   NACOS_PASSWORD: ${NACOS_PASSWORD:?Set NACOS_PASSWORD in .env}
@@ -8,7 +17,19 @@ x-nacos-client: &nacos-client
   NACOS_CONFIG_NAMESPACE: ${NACOS_CONFIG_NAMESPACE:-public}
   SPRING_PROFILES_ACTIVE: week10-config
   WEEK10_CONFIG_ENV: ${WEEK10_CONFIG_ENV:-dev}
-  WEEK10_ACTUATOR_ENDPOINTS: ${WEEK10_ACTUATOR_ENDPOINTS:-health}
+x-messaging: &messaging
+  <<: *runtime
+  MESSAGING_ENABLED: "true"
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-courselens}
+  SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-courselens-local-demo}
+x-business: &business
+  <<: [*nacos-client, *messaging]
+x-java: &java
+  restart: on-failure:3
+  depends_on: &broker-deps
+    rabbitmq: {condition: service_healthy}
+    nacos: {condition: service_started}
 
 services:
   rabbitmq:
@@ -19,13 +40,16 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-courselens-local-demo}
     volumes:
       - rabbit_data:/var/lib/rabbitmq
+      - ./deploy/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
       - "127.0.0.1:15672:15672"
+      - "127.0.0.1:25672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
       retries: 20
+
   nacos:
     image: nacos/nacos-server:v3.2.4
     environment:
@@ -34,13 +58,19 @@ services:
       NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?Set NACOS_AUTH_TOKEN in .env}
       NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:?Set identity key in .env}
       NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:?Set identity value in .env}
+      JVM_XMS: 128m
+      JVM_XMX: 384m
+      JVM_XMN: 64m
     ports:
       - "127.0.0.1:18080:8080"
       - "127.0.0.1:8848:8848"
       - "127.0.0.1:${NACOS_GRPC_PORT:-9848}:9848"
+      - "127.0.0.1:28080:8080"
+      - "127.0.0.1:28848:8848"
     volumes:
       - nacos_data:/home/nacos/data
       - nacos_logs:/home/nacos/logs
+
   user-db:
     image: mysql:8.4.11
     environment:
@@ -56,29 +86,7 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
-  user-service:
-    image: courselens-user:week11
-    build: ./services/user-service
-    restart: on-failure
-    environment:
-      <<: *nacos-client
-      SERVER_PORT: 8080
-      MESSAGING_ENABLED: "true"
-      SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-courselens}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-courselens-local-demo}
-      AUTH_ENABLED: ${WEEK09_AUTH_ENABLED:-false}
-      AUTH_JWT_SECRET: ${WEEK09_JWT_SECRET:-}
-      AUTH_USER_PASSWORD_HASH: ${WEEK09_USER_PASSWORD_HASH:-}
-      AUTH_ADMIN_PASSWORD_HASH: ${WEEK09_ADMIN_PASSWORD_HASH:-}
-      DB_URL: jdbc:mysql://user-db:3306/courselens_user?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
-      DB_USER: user_app
-      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-      user-db:
-        condition: service_healthy
+
   course-db:
     image: mysql:8.4.11
     environment:
@@ -94,32 +102,7 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
-  course-service:
-    <<: &course-service
-      image: courselens-course:week11
-      build: ./services/course-service
-      depends_on:
-        rabbitmq:
-          condition: service_healthy
-        course-db:
-          condition: service_healthy
-    environment:
-      <<: &course-environment
-        <<: *nacos-client
-        SERVER_PORT: 8080
-        DB_URL: jdbc:mysql://course-db:3306/courselens_course?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
-        MESSAGING_ENABLED: "true"
-        SPRING_RABBITMQ_HOST: rabbitmq
-        SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-courselens}
-        SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-courselens-local-demo}
-        DB_USER: course_app
-        DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-      COURSE_INSTANCE_ID: course-1
-  course-service-replica:
-    <<: *course-service
-    environment:
-      <<: *course-environment
-      COURSE_INSTANCE_ID: course-2
+
   task-db:
     image: mysql:8.4.11
     environment:
@@ -135,12 +118,82 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
+
+  user-service:
+    <<: *java
+    image: courselens-final-user:local
+    build:
+      context: ./services/user-service/target
+      dockerfile: ../../../deploy/Runtime.Dockerfile
+    environment:
+      <<: *business
+      AUTH_JWT_SECRET: ${WEEK09_JWT_SECRET:-}
+      AUTH_ENABLED: "true"
+      NOTIFICATIONS_CONSUMER_ENABLED: "${NOTIFICATIONS_CONSUMER_ENABLED:-true}"
+      AUTH_FINAL_ENABLED: "true"
+      AUTH_FINAL_USER_ID: ${AUTH_FINAL_USER_ID:?Bind the learner to an existing user first}
+      AUTH_FINAL_ADMIN_ID: ${AUTH_FINAL_ADMIN_ID:-22222222-2222-4222-8222-222222222222}
+      AUTH_USER_PASSWORD_HASH: ${WORKBENCH_USER_PASSWORD_HASH:?Run scripts/init-final.mjs}
+      AUTH_ADMIN_PASSWORD_HASH: ${WORKBENCH_ADMIN_PASSWORD_HASH:?Run scripts/init-final.mjs}
+      DB_URL: jdbc:mysql://user-db:3306/courselens_user?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: user_app
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    depends_on:
+      <<: *broker-deps
+      user-db: {condition: service_healthy}
+
+  course-service: &course-service
+    <<: *java
+    image: courselens-final-course:local
+    build:
+      context: ./services/course-service/target
+      dockerfile: ../../../deploy/Runtime.Dockerfile
+    depends_on:
+      <<: *broker-deps
+      course-db: {condition: service_healthy}
+    environment: &course-environment
+      <<: *business
+      DB_URL: jdbc:mysql://course-db:3306/courselens_course?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: course_app
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      COURSE_INSTANCE_ID: course-1
+
+  course-service-replica:
+    <<: *course-service
+    environment:
+      <<: *course-environment
+      COURSE_INSTANCE_ID: course-2
+
+  task-service:
+    <<: *java
+    image: courselens-final-task:local
+    build:
+      context: ./services/task-service/target
+      dockerfile: ../../../deploy/Runtime.Dockerfile
+    environment:
+      <<: *business
+      DB_URL: jdbc:mysql://task-db:3306/courselens_task?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: task_app
+      NOTE_SERVICE_URL: http://note-service:8080
+      VIDEO_WORKER_TOKEN: ${VIDEO_WORKER_TOKEN:-}
+      VIDEO_STORAGE_DIR: /app/media
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    volumes:
+      - video_data:/app/media
+    depends_on:
+      <<: *broker-deps
+      task-db: {condition: service_healthy}
+      note-service: {condition: service_started}
+
   note-service:
-    image: courselens-note:final
-    build: ./services/note-service
+    <<: *java
+    image: courselens-final-note:local
+    build:
+      context: ./services/note-service/target
+      dockerfile: ../../../deploy/Runtime.Dockerfile
     environment:
       <<: *nacos-client
-      SERVER_PORT: 8080
+      NOTES_MOCK_ENABLED: ${NOTES_DEMO_MODE:-false}
       NOTES_API_BASE_URL: ${NOTES_API_BASE_URL:-}
       NOTES_API_KEY: ${NOTES_API_KEY:-}
       NOTES_MODEL: ${NOTES_MODEL:-}
@@ -156,31 +209,25 @@ services:
       NOTES_KIMI_API_BASE_URL: ${NOTES_KIMI_API_BASE_URL:-}
       NOTES_KIMI_API_KEY: ${NOTES_KIMI_API_KEY:-}
       NOTES_KIMI_MODEL: ${NOTES_KIMI_MODEL:-}
-  task-service:
-    image: courselens-task:week06
-    build: ./services/task-service
+
+  media-service:
+    image: node:22-bookworm-slim
+    command: ["node","/app/bridge.mjs"]
+    user: node
+    volumes: ["./services/media-service/bridge.mjs:/app/bridge.mjs:ro"]
+    ports: ["127.0.0.1:28086:8080"]
     environment:
-      <<: *nacos-client
-      SERVER_PORT: 8080
-      DB_URL: jdbc:mysql://task-db:3306/courselens_task?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
-      DB_USER: task_app
-      NOTE_SERVICE_URL: http://note-service:8080
-      VIDEO_WORKER_TOKEN: ${VIDEO_WORKER_TOKEN:-}
-      VIDEO_STORAGE_DIR: /app/media
-      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-    volumes:
-      - video_data:/app/media
-    depends_on:
-      note-service:
-        condition: service_started
-      task-db:
-        condition: service_healthy
+      VIDEO_WORKER_TOKEN: ${VIDEO_WORKER_TOKEN}
+
   gateway-service:
-    image: courselens-gateway:week09
+    image: courselens-final-gateway-service:latest
     build: ./services/gateway-service
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+      - "127.0.0.1:28088:8080"
     environment:
+      FINAL_MODE: "true"
+      METRICS_PORT: 9090
       JWT_SECRET: ${WEEK09_JWT_SECRET:-}
       USER_SERVICE_URL: http://user-service:8080
       NACOS_SERVER_ADDR: nacos:8848
@@ -199,6 +246,48 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+  workbench:
+    image: courselens-final-workbench:latest
+    build: ./frontend
+    ports: ["127.0.0.1:28090:18090"]
+    environment:
+      PORT: 18090
+      WORKBENCH_BIND: 0.0.0.0
+      WORKBENCH_MODE: final
+      WORKBENCH_PUBLIC_ORIGIN: http://127.0.0.1:28090
+      WORKBENCH_GATEWAY_URL: http://gateway-service:8080
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:29090:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules.yml:/etc/prometheus/rules.yml:ro
+      - metrics_data:/prometheus
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports: ["127.0.0.1:29093:9093"]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alerts_data:/alertmanager
+  alert-log:
+    image: node:22-bookworm-slim
+    user: node
+    command: ["node","/app/log.mjs"]
+    volumes: ["./monitoring/log.mjs:/app/log.mjs:ro"]
+  grafana:
+    image: grafana/grafana:12.1.1
+    ports: ["127.0.0.1:23000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/system.json
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/dashboards:/var/lib/grafana/dashboards:ro
 volumes:
   rabbit_data:
   user_data:
@@ -207,3 +296,6 @@ volumes:
   nacos_data:
   nacos_logs:
   video_data:
+  metrics_data:
+  alerts_data:
+  grafana_data:

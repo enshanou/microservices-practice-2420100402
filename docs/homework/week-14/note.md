@@ -4,7 +4,7 @@
 
 - task-service 保留原有工作台 /api/tasks/notes、视频与合集入口，管理任务生命周期、课程与字幕来源、笔记结果、个人修订、版本冲突校验和偏好记录。已有的笔记读取与编辑使用原表结构。
 - note-service 作为独立 Spring Boot Web 服务注册至 Nacos，负责模型选择、长字幕分段整理、校对、摘要、知识要点、思维导图、解释与举例。环境变量 NOTES_*（模型地址、API Key、模型名）只由 note-service 读取。
-- task-service 通过 Nacos 获取 note-service 实例后调用内部 HTTP 接口。远程生成期间每隔约 30 秒更新任务进度时间，保持任务租约；任务被接管时旧任务不能覆盖新结果。
+- 当前 `compose.yaml` 将 `NOTE_SERVICE_URL` 设为 `http://note-service:8080`，task-service 直接通过 Docker 内网调用笔记服务。该地址为空时，代码才会从 Nacos 获取实例。远程生成期间每隔约 30 秒更新任务进度时间，保持任务租约；任务被接管时旧任务不能覆盖新结果。
 - note-service 按生成请求的 SHA-256 指纹缓存成功生成的 JSON，最多 32 条或 800 万字符，按最近访问顺序淘汰。本缓存仅在实例进程内有效，重启会清空。task-service 持久化最终结果及编辑后的版本。
 
 ## 接口和配置

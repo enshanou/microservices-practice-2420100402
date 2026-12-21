@@ -1,10 +1,10 @@
-# Week 14 · 通知服务与学习统计服务
+# Week 14 · 用户服务中的消息中心与学习统计
 
-## 服务与接口
+## 模块与接口
 
-- notification-service 监听 RabbitMQ 并将通知写入独立 MySQL 数据库，支持列表、未读数量、单条已读和全部已读。
-- statistics-service 监听同一业务交换机的独立队列，在自己的 MySQL 库持久化事件，并按登录用户提供学习统计和 1–90 天趋势。
-- 两个服务均向 Nacos 注册，暴露 /actuator/health、/actuator/prometheus，经 Gateway 接收鉴权后写入的 X-User-Id（课程 ownerId UUID）。容器业务端口 8080。
+- [通知模块](../../../services/user-service/src/main/java/com/zjgsu/oes/NotificationController.java) 将通知写入用户库的 `notifications` 表，支持列表、未读数量、单条已读和全部已读。
+- [统计模块](../../../services/user-service/src/main/java/com/zjgsu/oes/StatisticsController.java) 将事件写入同一用户库的 `learning_events` 表，按登录用户提供学习统计和 1–90 天趋势。
+- [两个监听器](../../../services/user-service/src/main/java/com/zjgsu/oes/LearningEventListener.java) 在同一用户服务进程中运行。网关鉴权后写入 X-User-Id（课程 ownerId UUID），通过 user-service:8080 访问这两个模块。用户服务注册到 Nacos，暴露 /actuator/health 和 /actuator/prometheus。
 
 | 方法及路径 | 返回 |
 |---|---|
@@ -29,6 +29,6 @@ CourseCreated 的现有消息体未记录课程创建时刻，因此统计的课
 
 ## 测试
 
-在各服务目录以 JDK 25 运行 mvnw.cmd -B -ntp test。通知服务测试覆盖课程和任务事件重复投递、HTTP 未读计数、跨用户读操作、单条及全部已读。统计服务测试覆盖重复事件、按用户聚合、真实视频秒数和耗时均值、无数据日期补零。TaskEventTests 验证终态时间与实际视频时长的持久化。H2 测试以 MySQL 兼容模式运行，完整 RabbitMQ/MySQL/Nacos 链路由 Compose 环境验证。
+在各服务目录以 JDK 25 运行 mvnw.cmd -B -ntp test。通知模块测试覆盖课程和任务事件重复投递、HTTP 未读计数、跨用户读操作、单条及全部已读。统计模块测试覆盖重复事件、按用户聚合、真实视频秒数和耗时均值、无数据日期补零。TaskEventTests 验证终态时间与实际视频时长的持久化。H2 测试以 MySQL 兼容模式运行，完整 RabbitMQ/MySQL/Nacos 链路由 Compose 环境验证。
 
-配置项见 compose.final.yaml 和各服务 application.yml。
+RabbitMQ 和两个新增消费者都由根目录的 `compose.yaml` 启动，继续使用原有队列卷。用户服务启动时用 `schema.sql` 在原用户库中补建两张表。`NOTIFICATIONS_CONSUMER_ENABLED=false` 只关闭通知监听器，统计和第 11 周消费者仍然运行。

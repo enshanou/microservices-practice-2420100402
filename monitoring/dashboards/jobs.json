@@ -396,7 +396,7 @@
     },
     {
       "id": 9,
-      "title": "各服务累计消费事件",
+      "title": "通知和统计累计消费事件",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -434,8 +434,8 @@
             "type": "prometheus",
             "uid": "cl-prom"
           },
-          "expr": "sum by(instance)(courselens_events_consumed_total)",
-          "legendFormat": "{{instance}}"
+          "expr": "sum by(service)(courselens_events_consumed_total)",
+          "legendFormat": "{{service}}"
         }
       ]
     },

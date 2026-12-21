@@ -35,7 +35,7 @@ class VideoError(Exception):
 
 def settings():
     values = {}
-    for line in (ROOT / '.env.final').read_text(encoding='utf-8-sig').splitlines():
+    for line in (ROOT / '.env').read_text(encoding='utf-8-sig').splitlines():
         name, separator, value = line.partition('=')
         if separator and name.strip().startswith('VIDEO_'):
             values[name.strip()] = value.strip().strip("'").strip('"')

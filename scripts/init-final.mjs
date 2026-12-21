@@ -1,42 +1,71 @@
 import {randomBytes,pbkdf2Sync} from 'node:crypto';
-import {readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {readFileSync,writeFileSync,existsSync,appendFileSync} from 'node:fs';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {parseEnv} from 'node:util';
-const root=new URL('../',import.meta.url), file=new URL('.env.final',root);
-const secret=()=>randomBytes(24).toString('hex');
-if (!existsSync(file)) {
-  const env={
-    MYSQL_ROOT_PASSWORD:secret(),NACOS_AUTH_TOKEN:randomBytes(48).toString('base64'),
-    NACOS_AUTH_IDENTITY_KEY:'cl'+secret(),NACOS_AUTH_IDENTITY_VALUE:secret(),NACOS_PASSWORD:secret(),
-    WEEK09_JWT_SECRET:secret(),RABBITMQ_PASSWORD:secret(),VIDEO_WORKER_TOKEN:secret(),
-    GRAFANA_PASSWORD:secret(), NOTES_DEMO_MODE:'false'
-  };
-  for(const db of ['USER','COURSE','TASK','NOTIFICATION','STATISTICS','NOTE']) env[db+'_DB_PASSWORD']=secret();
-  const login={};
-  for (const role of ['user','admin']){
-    const password=randomBytes(12).toString('base64url'),salt=randomBytes(16);
-    login['week09-'+role]=password;
-    env['WEEK09_'+role.toUpperCase()+'_PASSWORD_HASH']=salt.toString('base64url')+':'+pbkdf2Sync(password,salt,600000,32,'sha256').toString('base64url');
-  }
-  if(process.argv[2] && !process.argv[2].startsWith('--') && existsSync(process.argv[2])){
-    const local=parseEnv(readFileSync(process.argv[2],'utf8'));
-    for (const key of ['VIDEO_PYTHON','VIDEO_FFMPEG','VIDEO_WHISPER_MODEL']) if(local[key])env[key]=local[key];
-  }
-  writeFileSync(new URL('.final-login.json',root),JSON.stringify(login,null,2),{flag:'wx',mode:0o600});
-  writeFileSync(file,Object.entries(env).map(([k,v])=>k+"='"+v+"'").join('\n')+'\n',{flag:'wx',mode:0o600});
-  console.log('Created isolated local credentials in .env.final and .final-login.json');
+import {parseEnv,parseArgs} from 'node:util';
+
+const root = new URL('../',import.meta.url);
+const base = parseEnv(readFileSync(new URL('.env',root),'utf8'));
+const file = new URL('.env',root);
+const loginFile = new URL('.final-login.json',root);
+const {values: args} = parseArgs({options:{
+  nacos:{type:'boolean'}, 'user-id':{type:'string'}, 'admin-id':{type:'string'}
+}});
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+function checkIds(user,admin) {
+  if (!uuid.test(user) || !uuid.test(admin) || user === admin)
+    throw Error('Choose distinct business user IDs. See docs/homework/week-14/workbench.md.');
 }
-const env=parseEnv(readFileSync(file,'utf8'));
-if(!env.USER_DB_PASSWORD || !env.GRAFANA_PASSWORD) throw Error('Expected isolated final environment. Preserve older .env and run in a separate directory.');
-if(process.argv.includes('--nacos')){
+for(const key of ['MYSQL_PASSWORD','MYSQL_ROOT_PASSWORD','NACOS_PASSWORD','NACOS_AUTH_TOKEN',
+    'NACOS_AUTH_IDENTITY_KEY','NACOS_AUTH_IDENTITY_VALUE','WEEK09_JWT_SECRET','VIDEO_WORKER_TOKEN']){
+  if (!base[key]) throw Error('Missing original .env setting: '+key);
+}
+const generated = ['GRAFANA_PASSWORD','WORKBENCH_USER_PASSWORD_HASH','WORKBENCH_ADMIN_PASSWORD_HASH'];
+if (generated.some(k=>base[k]) && !generated.every(k=>base[k])) {
+  throw Error('Incomplete settings in .env. Restore the existing monitoring and workbench credentials.');
+}
+if (!generated.some(k=>base[k])) {
+  if (args.nacos) throw Error('Initialize .env first.');
+  const user = args['user-id'] || base.AUTH_FINAL_USER_ID;
+  const admin = args['admin-id'] || base.AUTH_FINAL_ADMIN_ID || '22222222-2222-4222-8222-222222222222';
+  checkIds(user,admin);
+  if (['user','admin'].some(role=>{
+    const key = 'AUTH_FINAL_'+role.toUpperCase()+'_ID';
+    return key in base && base[key] !== (role === 'user' ? user : admin);
+  })) throw Error('Update the existing account IDs directly in .env.');
+  const secret = () => randomBytes(24).toString('hex');
+  const extra = {
+    AUTH_FINAL_USER_ID:user, AUTH_FINAL_ADMIN_ID:admin,
+    GRAFANA_PASSWORD:secret()
+  };
+  const existing = existsSync(loginFile);
+  const login = existing ? JSON.parse(readFileSync(loginFile,'utf8')) : {};
+  for (const role of ['user','admin']) {
+    const name = 'week09-'+role;
+    if (!existing) login[name] = randomBytes(18).toString('base64url');
+    if (!login[name]) throw Error('Missing '+name+' in .final-login.json');
+    const salt = randomBytes(16);
+    extra['WORKBENCH_'+role.toUpperCase()+'_PASSWORD_HASH'] =
+      salt.toString('base64url')+':'+pbkdf2Sync(login[name],salt,600000,32,'sha256').toString('base64url');
+  }
+  const options = {flag:'wx',mode:0o600};
+  if (!existing) writeFileSync(loginFile,JSON.stringify(login,null,2),options);
+  const settings = Object.entries(extra).filter(([key])=>!(key in base));
+  appendFileSync(file,'\n# Workbench and monitoring\n'+
+    settings.map(([k,v])=>k+"='"+v+"'").join('\n')+'\n');
+  console.log('Added workbench and monitoring settings to .env.');
+} else if (args['user-id'] || args['admin-id']) {
+  throw Error('Settings already exist. Edit only AUTH_FINAL_USER_ID and AUTH_FINAL_ADMIN_ID in .env.');
+}
+const extra = parseEnv(readFileSync(file,'utf8'));
+checkIds(extra.AUTH_FINAL_USER_ID,extra.AUTH_FINAL_ADMIN_ID);
+if (!existsSync(loginFile)) throw Error('Restore the local .final-login.json before starting.');
+if(args.nacos){
   const call=async(path,params)=>fetch('http://127.0.0.1:28848/nacos/v3/auth/user/'+path,{method:'POST',body:new URLSearchParams(params),signal:AbortSignal.timeout(4000)});
-  const password=env.NACOS_PASSWORD;
+  const password=base.NACOS_PASSWORD;
   for(let i=0;i<60;i++){
     try {
-      const login=async()=>{const r=await call('login',{username:'nacos',password});return r.ok && (await r.json()).accessToken};
+      const login=async()=>{const r=await call('login',{username:base.NACOS_USERNAME || 'nacos',password});return r.ok && (await r.json()).accessToken};
       if(await login()){console.log('Nacos login OK');break}
-      await call('admin',{password});
-      if(await login()){console.log('Nacos initialized');break}
     }catch{}
     if(i===59)throw Error('Nacos not ready or password mismatch');
     await sleep(2500);

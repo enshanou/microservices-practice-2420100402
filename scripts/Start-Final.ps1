@@ -8,7 +8,6 @@ function Confirm-FinalStep([string]$stage) {
 $mode = if ($DemoMode) { '--demo' } else { '--live' }
 node scripts/use-local-model.mjs $mode --check
 Confirm-FinalStep 'Check model configuration'
-$dc = @('compose', '--env-file', '.env.final', '-f', 'compose.final.yaml')
 $running = $false
 try {
     docker info --format '{{.ServerVersion}}' 2>$null
@@ -18,13 +17,15 @@ if (!$running) {
     docker desktop start --timeout 150
     Confirm-FinalStep 'Docker Desktop'
 }
-node scripts/init-final.mjs .env
+node scripts/init-final.mjs
 Confirm-FinalStep 'Initialize local configuration'
-docker @dc up -d nacos mysql rabbitmq
+node scripts/check-upgrade.mjs
+Confirm-FinalStep 'Check original volumes and database settings'
+docker compose up -d nacos user-db course-db task-db rabbitmq
 Confirm-FinalStep 'Infrastructure'
 node scripts/init-final.mjs --nacos
 Confirm-FinalStep 'Nacos login'
-$services = @('user','course','task','notification','statistics','note')
+$services = @('user','course','task','note')
 foreach ($name in $services) {
     if (!(Test-Path "services/$name-service/target/courselens-$name-service-0.0.1-SNAPSHOT.jar")) { $Build = $true }
 }
@@ -35,9 +36,9 @@ if ($Build) {
         try { & .\mvnw.cmd -B -ntp package; Confirm-FinalStep "Maven $name" }
         finally { Pop-Location }
     }
-    node --test frontend/server.test.mjs
+    node --test frontend/server.test.mjs scripts/verify-final-model.test.mjs scripts/check-upgrade.test.mjs
     Confirm-FinalStep 'Workbench tests'
-    docker @dc build
+    docker compose build
     Confirm-FinalStep 'Container images'
 }
 node scripts/use-local-model.mjs $mode

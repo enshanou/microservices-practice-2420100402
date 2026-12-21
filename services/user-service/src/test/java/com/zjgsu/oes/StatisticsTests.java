@@ -47,6 +47,8 @@ class StatisticsTests {
         assertEquals(0,isolated.path("totalTasks").asLong());
         assertTrue(isolated.path("averageProcessingMs").isNull());
         assertEquals(400, request("/api/statistics?days=0",OWNER).statusCode());
+        assertEquals(200, request("/api/statistics?days=90",OWNER).statusCode());
+        assertEquals(400, request("/api/statistics?days=91",OWNER).statusCode());
     }
 
     private HttpResponse<String> request(String path, String owner) throws Exception {

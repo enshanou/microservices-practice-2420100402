@@ -2,6 +2,10 @@
 
 ## Week 14 服务扩展与在线演示
 
+第 14 周在原项目 `courselens-week06` 上升级。用户、课程、任务、笔记和媒体处理共 5 个业务服务。通知和学习统计由用户服务处理。课程有两个实例。全部 17 个容器统一在根目录的 [`compose.yaml`](compose.yaml) 定义，服务调用和存储关系见[当前服务架构](docs/homework/week-14/architecture.md)。原用户库、课程库、任务库、视频目录、Nacos 和 RabbitMQ 沿用原卷。旧课程按原用户 ID 显示，通知和统计从启用消息消费后开始累计。首次升级请先[绑定原有用户](docs/homework/week-14/workbench.md#首次升级)。
+
+下方各周保留当时的操作记录。日常启动和停机用 `Start-Final.ps1` 和 `Stop-Final.ps1`。`docker compose up -d` 启动全部容器。Windows 上的 Python 转写进程由启动脚本另行拉起。
+
 沿用第 12 周的课程双实例、网关和服务调用，新增独立笔记服务、消息中心、学习统计、媒体转写缓存和监控告警。详见 [第 14 周作业](docs/homework/week-14/index.md)、[启动与演示](docs/homework/week-14/demo.md)和[验收记录](docs/homework/week-14/verification.md)。
 
 在仓库根目录运行 `powershell -ExecutionPolicy Bypass -File .\scripts\Start-Final.ps1`。看到 LIVE 和实际模型名后打开[工作台](http://127.0.0.1:28090/)和 [Grafana](http://127.0.0.1:23000/d/cl-system)。本地账号见被 Git 忽略的 `.final-login.json`。普通启动从 `.env` 读取在线模型配置，提交内容可能产生费用。仅显式加 `-DemoMode` 时使用离线摘录。

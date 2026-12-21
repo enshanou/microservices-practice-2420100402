@@ -16,8 +16,8 @@ const routes = [
   ['/api/users', userService, 'ADMIN'],
   ['/api/courses', discoverCourse],
   ['/api/tasks', taskService],
-  ...(finalMode ? [['/api/notifications', new URL(process.env.NOTIFICATION_SERVICE_URL)],
-    ['/api/statistics', new URL(process.env.STATISTICS_SERVICE_URL)]] : []),
+  ...(finalMode ? [['/api/notifications', userService],
+    ['/api/statistics', userService]] : []),
 ];
 const canonicalPath = /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/;
 const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);

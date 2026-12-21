@@ -11,7 +11,7 @@ scrape_configs:
   - job_name: spring
     metrics_path: /actuator/prometheus
     static_configs:
-      - targets: [user-service:8080, course-service:8080, course-service-replica:8080, task-service:8080, notification-service:8080, statistics-service:8080, note-service:8080]
+      - targets: [user-service:8080, course-service:8080, course-service-replica:8080, task-service:8080, note-service:8080]
   - job_name: gateway
     static_configs:
       - targets: [gateway-service:9090]
